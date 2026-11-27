@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "entries": [
+    {"key": "colosseum", "wikidata": ["Q10285"], "names": ["Colosseo", "Colosseum", "Coliseum"], "model": "amphitheatre", "height": 48.5, "width": 188, "depth": 156, "parameters": {"bays": 80, "levels": 3, "ruined": true, "arena_ratio": 0.43}, "sources": ["https://www.wikidata.org/wiki/Q10285", "https://www.turismoroma.it/en/node/1155"]},
+    {"key": "pantheon_rome", "wikidata": ["Q99309"], "names": [], "model": "pantheon", "height": 43.3, "width": 56, "depth": 63, "parameters": {"oculus": true}, "sources": ["https://www.wikidata.org/wiki/Q99309"]},
+    {"key": "leaning_tower_pisa", "wikidata": ["Q39054"], "names": ["Torre pendente di Pisa", "Leaning Tower of Pisa"], "model": "arcaded_tower", "height": 56, "width": 15.5, "depth": 15.5, "parameters": {"levels": 7, "bays": 20, "lean_degrees": 4}, "sources": ["https://www.wikidata.org/wiki/Q39054"]},
+    {"key": "eiffel_tower", "wikidata": ["Q243"], "names": ["Tour Eiffel", "Eiffel Tower"], "model": "lattice_tower", "height": 330, "width": 125, "depth": 125, "parameters": {}, "sources": ["https://www.wikidata.org/wiki/Q243"]},
+    {"key": "great_pyramid", "wikidata": ["Q37200"], "names": [], "model": "pyramid", "height": 138.5, "width": 230, "depth": 230, "parameters": {}, "sources": ["https://www.wikidata.org/wiki/Q37200"]}
+  ]
+}

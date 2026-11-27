@@ -1,0 +1,9 @@
+venv/
+.idea/
+__pycache__/
+*.py[cod]
+data/downloads/
+data/datasets/
+data/cache/
+data/exports/
+data/elevation

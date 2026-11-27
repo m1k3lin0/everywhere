@@ -1,0 +1,215 @@
+"""Modello immutabile della scena e adattamento del formato JSON, senza motore grafico."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from world_builder.landmarks.catalog import LandmarkAppearance
+from world_builder.landmarks.resolver import decorate_document
+
+
+Point = tuple[float, float]
+Ring = tuple[Point, ...]
+
+
+
+@dataclass(frozen=True)
+class BuildingPart:
+    """Volume Simple 3D Buildings con impronta, quota inferiore e copertura propria."""
+    id: str
+    outer: Ring
+    holes: tuple[Ring,...]
+    height: float
+    min_height: float = 0
+    roof_shape: str = "flat"
+    roof_height: float = 0
+    tags: tuple[tuple[str,object],...] = ()
+
+
+@dataclass(frozen=True)
+class Building:
+    """Impronta, cortili e altezza in metri; condivisi da grafica e collisioni."""
+    id: str
+    outer: Ring
+    holes: tuple[Ring, ...]
+    height: float
+    archetype: str = "block"
+    name: str | None = None
+    wikidata: str | None = None
+    landmark: LandmarkAppearance | None = None
+    parts: tuple[BuildingPart,...] = ()
+    tags: tuple[tuple[str,object],...] = ()
+    min_height: float = 0
+    part_only: bool = False
+
+    @property
+    def collision_shapes(self):
+        """Usa i volumi a quota pedonale; le parti alte lasciano libero il passaggio inferiore."""
+        if self.parts:
+            return tuple(p for p in self.parts if p.min_height < 2
+                         and dict(p.tags).get("building:part") != "roof")
+        return (self,) if self.min_height < 2 else ()
+
+
+@dataclass(frozen=True)
+class Road:
+    """Polilinea stradale con larghezza in metri e classe di rappresentazione."""
+    id: str
+    points: tuple[Point, ...]
+    width: float
+    road_class: str = "street"
+    highway: str = "residential"
+
+
+@dataclass(frozen=True)
+class Surface:
+    """Poligono di acqua, verde, piazza o copertura, con eventuali anelli interni."""
+    id: str
+    layer: str
+    outer: Ring
+    holes: tuple[Ring, ...] = ()
+
+
+@dataclass(frozen=True)
+class WorldScene:
+    """Snapshot immutabile: geometrie e copertura nel medesimo riferimento locale."""
+    reference_tile: tuple[int, int, int]
+    origin_latlon: tuple[float, float]
+    bounds: tuple[float, float, float, float]
+    buildings: tuple[Building, ...]
+    attribution: str
+    roads: tuple[Road, ...] = ()
+    surfaces: tuple[Surface, ...] = ()
+    loaded_bounds: tuple[tuple[float, float, float, float], ...] = ()
+    tiles: tuple[tuple[int, int, int], ...] = ()
+    playable_polygons: tuple[Surface, ...] = ()
+    terrain: object | None = None  # TerrainPatch neutrale, opzionale; la fisica resta in XY.
+
+
+def read_ring(points) -> Ring:
+    """Converte un anello JSON in una tupla immutabile di punti numerici."""
+    return tuple((float(x), float(y)) for x, y in points)
+
+
+def load_scene(path: Path) -> WorldScene:
+    """Adatta il formato del builder alle strutture del client."""
+    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    return scene_from_document(document)
+
+
+def scene_from_document(document, *, catalog=None) -> WorldScene:
+    """Adattatore comune per file e risposte del provider di chunk."""
+    chunks = decorate_document(document,catalog)["chunks"]
+
+    if not chunks:
+        raise ValueError("La scena non contiene chunk.")
+
+    if document.get("axes") != {"x": "east", "y": "north"}:
+        raise ValueError("Sistema di coordinate della scena non supportato.")
+
+    buildings = []
+    seen_ids = set()
+
+    for chunk in chunks:
+        for entry in chunk["layers"]["buildings"]:
+            recipe = entry.get("render", {}).get("landmark")
+            building_id = entry["id"]
+
+            if building_id in seen_ids:
+                raise ValueError(f"Edificio duplicato: {building_id}")
+
+            seen_ids.add(building_id)
+
+            buildings.append(
+                Building(
+                    id=building_id,
+                    outer=read_ring(entry["outer"]),
+                    holes=tuple(
+                        read_ring(ring)
+                        for ring in entry.get("holes", [])
+                    ),
+                    height=float(entry["height"]),
+                    archetype=entry.get("render", {}).get(
+                        "archetype", entry.get("archetype", "block")
+                    ),
+                    name=entry.get("name"), wikidata=entry.get("wikidata"),
+                    landmark=LandmarkAppearance(recipe["key"], recipe["model"],
+                        tuple(sorted(recipe.get("parameters", {}).items())),
+                        recipe.get("identity_source", "tags"),tuple(recipe.get("evidence",())),
+                        recipe.get("confidence","explicit")) if recipe else None,
+                    parts=tuple(BuildingPart(p["id"],read_ring(p["outer"]),
+                        tuple(read_ring(r) for r in p.get("holes",())),float(p["height"]),
+                        float(p.get("min_height",0)),p.get("roof_shape","flat"),float(p.get("roof_height",0)),
+                        tuple(sorted(p.get("osm_tags",{}).items()))) for p in entry.get("parts",())),
+                    tags=tuple(sorted(entry.get("osm_tags",{}).items())),
+                    min_height=float(entry.get("min_height",0)),part_only=entry.get("part_only",False),
+                )
+            )
+
+    roads_by_id = {}
+
+    for chunk in chunks:
+        for entry in chunk["layers"].get("roads", []):
+            if entry.get("tunnel"):
+                continue
+
+            points = read_ring(entry["points"])
+            if len(points) < 2:
+                continue
+
+            # La stessa strada puo essere presente in piu chunk.
+            roads_by_id.setdefault(
+                entry["id"],
+                Road(
+                    id=entry["id"],
+                    points=points,
+                    width=float(entry["width"]),
+                    road_class=entry.get("class", "street"),
+                    highway=entry.get("highway", "residential"),
+                ),
+            )
+
+    surfaces_by_id = {}
+    for chunk in chunks:
+        for layer in ("green", "squares", "water"):
+            for entry in chunk["layers"].get(layer, []):
+                if not entry.get("outer"):
+                    continue
+                key = (layer, entry["id"])
+                surfaces_by_id.setdefault(
+                    key,
+                    Surface(
+                        id=entry["id"], layer=layer,
+                        outer=read_ring(entry["outer"]),
+                        holes=tuple(read_ring(r) for r in entry.get("holes", [])),
+                    ),
+                )
+
+    bounds = (
+        min(chunk["bounds_m"][0] for chunk in chunks),
+        min(chunk["bounds_m"][1] for chunk in chunks),
+        max(chunk["bounds_m"][2] for chunk in chunks),
+        max(chunk["bounds_m"][3] for chunk in chunks),
+    )
+
+    origin = document["origin"]
+
+    return WorldScene(
+        reference_tile=tuple(document["reference_tile"]),
+        origin_latlon=(origin["lat"], origin["lon"]),
+        bounds=bounds,
+        buildings=tuple(buildings),
+        attribution=document["attribution"],
+        roads=tuple(roads_by_id.values()),
+        surfaces=tuple(surfaces_by_id.values()),
+        loaded_bounds=tuple(tuple(c["bounds_m"]) for c in chunks),
+        tiles=tuple(tuple(c["tile"]) for c in chunks if "tile" in c),
+        playable_polygons=tuple(
+            Surface(f"domain-{i}-{j}", "coverage", read_ring(p["outer"]),
+                    tuple(read_ring(r) for r in p.get("holes", [])))
+            for i, c in enumerate(chunks) for j, p in enumerate(c.get("domain", []))
+        ),
+    )
+
+
+
+
