@@ -14,7 +14,7 @@ from panda3d.core import (
 ASSET_DIR = Path(__file__).resolve().parents[3] / "assets" / "textures"
 TEXTURE_NAMES = (
     "ground", "asphalt", "paving", "grass", "water",
-    "roof_tiles", "roof_flat", "facade", "vent",
+    "roof_tiles", "roof_flat", "facade", "vent", "gravel", "dirt", "stone", "concrete", "wood",
 )
 
 
@@ -56,6 +56,21 @@ def generate_texture(name, size=64):
             elif name == "roof_flat":
                 if x % 32 == 0 or y % 32 == 0:
                     value = 0.77
+            elif name=="gravel":
+                value=rng.choice((.67,.80,.88,.96,1.0))
+            elif name=="dirt":
+                value=.84+rng.choice((-.04,0,.04))
+                if x%32 in (6,7,24,25):value*=.87
+            elif name=="stone":
+                value=.91+rng.choice((-.04,0,.04))
+                if y%8==0 or (x+(y//8%2)*6)%12==0:value=.68
+            elif name=="wood":
+                value=.90+rng.choice((-.04,0,.04))
+                if y%8==0:value=.64
+                elif x%16==0:value*=.9
+            elif name=="concrete":
+                value=.92+rng.choice((-.02,0,.02))
+                if x%32==0 or y%32==0:value=.80
             elif name == "facade":
                 local_x, local_y = x % 16, y % 16
                 if 4 <= local_x <= 11 and 4 <= local_y <= 12:

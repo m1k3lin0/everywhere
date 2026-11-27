@@ -13,6 +13,10 @@ from .terrain_surfaces import surface_node,foundation_node
 from .terrain import terrain_node
 from game_engine.core.streets import StreetLayout
 from .relief import ReliefLighting
+from game_engine.core.road_levels import RoadLevels
+from game_engine.core.road_styles import road_style
+from .structures import build_structures
+from .vegetation import build_vegetation
 
 
 class SceneVisuals:
@@ -22,6 +26,7 @@ class SceneVisuals:
         self.terrain=scene.terrain
         self.relief=ReliefLighting(self.terrain) if self.terrain is not None else None
         self.street_layout=StreetLayout(scene.buildings)
+        self.road_levels=RoadLevels(scene)
         self.building_bases={b.id:building_base(b,self.terrain) for b in scene.buildings}
         self.root = render.attachNewNode("streamed-world")
         self.root.hide()
@@ -51,14 +56,20 @@ class SceneVisuals:
         roads_root = self.root.attachNewNode("roads")
         from game_engine.rendering.panda3d.textures import texture_mesh
         road_batch=5 if self.terrain is not None else 20
-        for offset in range(0, len(self.scene.roads),road_batch):
-            faces = [face for road in self.scene.roads[offset:offset + road_batch] for face in road_faces(road,self.street_layout)]
-            if faces:
-                visual = roads_root.attachNewNode(create_mesh("road-batch", drape_faces(faces,self.terrain)))
-                visual.setColor(0.34, 0.35, 0.37, 1)
-                texture_mesh(visual, self.textures.get("asphalt"), 6)
-                if self.relief is not None:self.relief.apply(visual,(.34,.35,.37,1))
+        for offset in range(0,len(self.scene.roads),road_batch):
+            groups={}
+            for road in self.scene.roads[offset:offset+road_batch]:
+                style=road_style(road)
+                faces=road_faces(road,None if road.bridge or road.tunnel else self.street_layout)
+                groups.setdefault(style,[]).extend(self.road_levels.faces(road,faces))
+            for style,faces in groups.items():
+                if not faces:continue
+                visual=roads_root.attachNewNode(create_mesh("road-"+style.texture,faces))
+                visual.setColor(*style.color)
+                texture_mesh(visual,self.textures.get(style.texture),6)
+                if self.relief is not None:self.relief.apply(visual,style.color)
             yield
+        yield from build_structures(self.root,self.road_levels)
 
         for building in self.scene.buildings:
             visual = self.buildings_root.attachNewNode(building.id)
@@ -107,6 +118,7 @@ class SceneVisuals:
 
         self.urban = UrbanDetails(self, self.textures, defer=True)
         yield from self.urban.build_iter()
+        yield from build_vegetation(self.root,self.scene)
         # Materiali statici condivisi vengono uniti per ridurre le draw call.
         for group in (self.buildings_root,self.foundation_root,self.shadow_root,self.outline_root,roads_root,self.urban.root):
             group.flattenStrong()

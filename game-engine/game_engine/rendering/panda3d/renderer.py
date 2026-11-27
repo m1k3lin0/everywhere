@@ -1,7 +1,7 @@
 """Backend Panda3D: finestra, input e presentazione della simulazione."""
 from direct.showbase.ShowBase import ShowBase
 from direct.gui.OnscreenText import OnscreenText
-from panda3d.core import AntialiasAttrib, ClockObject, TextNode, loadPrcFileData
+from panda3d.core import AntialiasAttrib, ClockObject, TextNode, loadPrcFileData,LineSegs,TransparencyAttrib
 from game_engine.core.session import GameSession
 from game_engine.core.player import can_stand
 from .camera import TopDownCamera
@@ -61,6 +61,7 @@ class PandaRenderer(ShowBase):
         self.accept("r", self.reset_zoom)
         self.accept("p", self.toggle_pixels)
         self.accept("v", self.check_position)
+        self.accept("c",self.toggle_relief_camera)
         self.accept("escape", self.userExit)
         self.follow_player()
         self.refresh_hud()
@@ -73,12 +74,42 @@ class PandaRenderer(ShowBase):
 
     def sync_player_visual(self):
         """Trasferisce la posizione in metri del giocatore al suo indicatore."""
-        self.player_visual.setPos(self.player.x, self.player.y, self.terrain_height()+.2)
+        self.player_visual.setPos(self.player.x,self.player.y,self.player_height()+.2)
+        if hasattr(self,"session"):self.update_tunnel_hint()
+
+    def update_tunnel_hint(self):
+        """Mostra una linea tratteggiata del solo tunnel attivo, leggibile attraverso il terreno."""
+        profile=self.session.road_levels.profiles.get(self.player.road_id)
+        key=(self.player.road_id,self.scene.reference_tile,profile.ends) if profile and profile.road.tunnel else None
+        if key==getattr(self,"tunnel_hint_key",None):return
+        old=getattr(self,"tunnel_hint",None)
+        if old is not None:old.removeNode()
+        self.tunnel_hint_key=key
+        if key is None:return
+        from math import ceil
+        line=LineSegs("active-tunnel-route")
+        line.setColor(.48,.75,.83,.65);line.setThickness(1)
+        count=max(1,min(2000,ceil(profile.length/7)))
+        for i in range(count):
+            if i%2:continue
+            a=profile.line.interpolate(profile.length*i/count)
+            b=profile.line.interpolate(profile.length*(i+1)/count)
+            line.moveTo(a.x,a.y,profile.height_at(a.x,a.y)+.15)
+            line.drawTo(b.x,b.y,profile.height_at(b.x,b.y)+.15)
+        self.tunnel_hint=self.render.attachNewNode(line.create())
+        self.tunnel_hint.setTransparency(TransparencyAttrib.MAlpha)
+        self.tunnel_hint.setLightOff();self.tunnel_hint.setDepthTest(False)
+        self.tunnel_hint.setDepthWrite(False);self.tunnel_hint.setBin("fixed",40)
 
     def terrain_height(self):
         """Legge la quota grafica; il giocatore e le collisioni conservano coordinate XY."""
         terrain=self.scene.terrain
         return float(terrain.height_at(self.player.x,self.player.y)) if terrain is not None else 0.0
+
+    def player_height(self):
+        """Mantiene il puntino sul livello stradale scelto, anche sotto un cavalcavia."""
+        profile=self.session.road_levels.profiles.get(self.player.road_id)
+        return profile.height_at(self.player.x,self.player.y) if profile else self.terrain_height()
 
     def camera_clearance(self):
         """Mantiene lo zoom urbano; i rilievi vengono controllati solo nella zona visibile."""
@@ -103,7 +134,7 @@ class PandaRenderer(ShowBase):
         self.session.move(dx, dy, self.clock.getDt())
         self.sync_player_visual()
         self.follow_player()
-        if self.scene.terrain is not None:self.refresh_hud()
+        self.refresh_hud()
         return task.cont
 
     def destroy(self):
@@ -131,7 +162,7 @@ class PandaRenderer(ShowBase):
             align=TextNode.ALeft, mayChange=True,
         )
         self.help_label = OnscreenText(
-            text="WASD/frecce: muovi | Shift: turbo | Rotella: zoom | R: reset | P: pixel | T: texture | V: verifica",
+            text="WASD/frecce: muovi | Shift: turbo | Rotella: zoom | R: reset | P: pixel | T: texture | C: rilievo | V: verifica",
             pos=(-1.72, -0.89), scale=0.031,
             fg=(1, 1, 1, 1), shadow=(0, 0, 0, 0.8), align=TextNode.ALeft,
         )
@@ -160,15 +191,24 @@ class PandaRenderer(ShowBase):
                 safe=(peak-ground+self.camera_clearance()+25)*2*self.topdown.half_fov_tangent
                 if safe<=self.topdown.width:break
                 self.topdown.width=safe
-        self.topdown.follow(self.player.x, self.player.y, pixels,ground_height=self.terrain_height())
+        self.topdown.follow(self.player.x,self.player.y,pixels,ground_height=self.player_height(),
+                            surface_height=self.terrain_height())
+
+    def toggle_relief_camera(self):
+        """Alterna la vista verticale e una lieve inclinazione per leggere fisicamente i rilievi."""
+        self.topdown.relief_view=not self.topdown.relief_view
+        self.follow_player()
+        self.refresh_hud()
 
     def refresh_hud(self):
         """Mostra ampiezza della vista, risoluzione interna e velocita corrente."""
         width, height = self.pixel_view.resolution
+        profile=self.session.road_levels.profiles.get(self.player.road_id)
+        mode=" | Galleria" if profile and profile.road.tunnel else " | Ponte" if profile else ""
         self.title_label.setText(
-            f"Vista dall'alto | {self.topdown.width:.0f} m | "
+            f"{'Vista rilievo' if self.topdown.relief_view else 'Vista dall alto'} | {self.topdown.width:.0f} m | "
             f"{width}x{height} | {self.player.speed:.0f} m/s"
-            +(f" | Quota: {self.terrain_height():.1f} m" if self.scene.terrain is not None else "")
+            +(f" | Quota: {self.player_height():.1f} m" if self.scene.terrain is not None else "")+mode
         )
 
     def zoom(self, factor):
@@ -206,12 +246,9 @@ class PandaRenderer(ShowBase):
 
     def check_position(self):
         """Stampa la posizione e verifica che il giocatore sia ancora in uno spazio libero."""
-        free = can_stand(
-            self.scene,
-            self.player.x,
-            self.player.y,
-            self.player.radius,
-        )
+        profile=self.session.road_levels.profiles.get(self.player.road_id)
+        underground=profile is not None and profile.road.tunnel and profile.contains(self.player.x,self.player.y)
+        free = underground or can_stand(self.scene,self.player.x,self.player.y,self.player.radius)
         print(
             f"Posizione: {self.player.x:.2f}, "
             f"{self.player.y:.2f}; libera: {free}"

@@ -34,7 +34,9 @@ def attach_terrain(scene,*,source=None,cache=None):
     margin=max((b.height*.7 for b in scene.buildings),default=0)+90
     width=max(right-left,top-bottom)+2*margin
     lat,lon=frame.geographic((left+right)/2,(bottom+top)/2)
-    patch=load_patch(lat,lon,width,30,source=source,cache=cache)
+    # Le gallerie lunghe richiedono anche i due imbocchi: resta entro una
+    # griglia di circa 400 campioni per lato senza aumentare senza limite la RAM.
+    patch=load_patch(lat,lon,width,max(30,width/400),source=source,cache=cache)
     # Il centro dell'area puo cadere in una tile diversa dal riferimento OSM.
     # Si cambiano solo le coordinate della griglia, mai le quote assolute.
     xs=((patch.frame.lon+patch.xs/patch.frame.kx-frame.lon+180)%360-180)*frame.kx

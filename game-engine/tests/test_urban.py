@@ -84,7 +84,7 @@ class UrbanTests(unittest.TestCase):
         self.assertEqual(rooftop_positions(building), [])
         narrow = Building("narrow", ((0, 0), (1, 0), (1, 10), (0, 10)), (), 8)
         self.assertEqual(rooftop_positions(narrow), [])
-        self.assertGreater(len(road_markings(Road("r", ((0, 0), (20, 0)), 6))), 0)
+        self.assertGreater(len(road_markings(Road("r", ((0, 0), (20, 0)), 6,highway="secondary"))), 0)
 
 
 if __name__ == "__main__":

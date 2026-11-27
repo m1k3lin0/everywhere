@@ -101,3 +101,19 @@ inclusa in `height`; con `building:levels` si aggiungono invece `roof:height` o
 a terra. `outline_height` conserva il fallback dell'impronta e `parts_complete`
 impedisce di ricomporre due volte le stesse parti. I vuoti interni derivati sono
 riportati anche in `holes`. Gli oggetti di scena restano indipendenti dal motore.
+
+
+## Attributi stradali e vegetazione (feature_schema 4)
+
+I nuovi settori conservano `surface`, `tracktype`, `lanes`, `layer` e
+`tunnel_kind` oltre ai flag `bridge` e `tunnel`. Le gallerie non vengono piu
+eliminate nell'adattamento a `WorldScene`. `layer` ordina i livelli e non esprime
+un'altezza assoluta. `tunnel=building_passage` e `avalanche_protector` conservano
+la quota del terreno invece di essere abbassati come una galleria scavata.
+
+Le aree verdi conservano `kind` e `vegetation_tags` (`leaf_type`, `leaf_cycle`,
+`genus`, `species`, `crop`). Sono inclusi anche `natural=wood/scrub/heath` e i
+frutteti. Nessun nuovo livello numerico viene aggiunto al formato SQLite.
+L'aggiornamento dei settori e dei chunk avviene dal PBF locale e mantiene l'ID del
+dataset e il formato dell'indice. Modelli e distribuzione degli alberi vengono
+calcolati per la scena e non duplicano il dataset sorgente.

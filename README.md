@@ -418,3 +418,60 @@ stati rimossi. Il formato di settore e cache e descritto in [data/FORMAT.md](dat
 
 I dati OSM richiedono l'attribuzione **© OpenStreetMap contributors, ODbL**, gia
 mostrata nel gioco e inclusa nelle scene esportate.
+
+
+## Dettagli del mondo: strade a livelli, vegetazione e rilievo
+
+Queste funzioni usano esclusivamente il PBF Italia e i DEM gia sul disco. I
+settori precedenti vengono aggiornati localmente una volta quando richiesti per
+conservare superficie, layer e vegetazione; non viene ricostruito l'indice nazionale.
+In una zona non ancora aggiornata la prima elaborazione puo richiedere tempo.
+
+- **Ponti e cavalcavia:** impalcati con profilo raccordato agli estremi DEM,
+  parapetti e pochi piloni. Il puntino entra dal raccordo e conserva il livello
+  attraversando un incrocio sovrapposto; i bordi impediscono l'uscita laterale.
+- **Gallerie:** percorso sotto il terreno e portali stilizzati. Il terreno copre
+  naturalmente il tratto interno; l'HUD indica `Galleria` e il puntino rimane
+  visibile; una linea tratteggiata discreta aiuta a seguire le curve del solo
+  tunnel attivo. I passaggi `tunnel=building_passage` restano alla quota del suolo.
+  L'ingresso e l'uscita seguono il percorso OSM. Si usa una gestione 2.5D, senza
+  scavi booleani o simulazione volumetrica della montagna. OSM `layer` esprime un
+  ordine relativo, non metri: le separazioni mancanti sono stimate e le quote
+  degli impalcati non sono misure ingegneristiche.
+- **Materiali stradali:** `surface` prevale su `highway`; pietra, ghiaia, terra,
+  calcestruzzo, legno e asfalto hanno texture procedurali distinte. In assenza del tag,
+  la classe fornisce un ripiego conservativo. Le strade locali sono meno uniformi
+  e senza segnaletica centrale inventata; i sentieri non diventano autostrade.
+- **Vegetazione:** foreste, parchi, giardini, frutteti e macchia OSM ricevono alberi
+  decorativi stabili su celle geografiche. Si escludono edifici e strade; prati,
+  campi sportivi e colture generiche non vengono trasformati in boschi.
+  Cinque modelli condivisi (conifera, latifoglia, pino a ombrello, olivo, arbusto),
+  massimo 650 istanze per scena e batch statici. Foglie e colture esplicite hanno
+  precedenza; quota e latitudine sono soltanto ripieghi stilistici. La posizione
+  non pretende di riprodurre gli alberi reali; gli alberi non aggiungono collisioni.
+- **Rilievo:** premi **C** per alternare vista verticale e camera inclinata di 25
+  gradi dalla verticale, mantenendo nord in alto e gli stessi comandi. La vista
+  inclinata rende visibili i volumi del terreno, non soltanto il colore dei pendii.
+
+### Prova consigliata a Ortisei
+
+```powershell
+.\venv\Scripts\python.exe game-engine/play.py --terrain --lat 46.57521 --lon 11.67214
+```
+
+1. Allontana lo zoom e premi **C**: confronta la forma dei versanti e i boschi.
+2. Avvicinati a sentieri, strade pedonali e viabilita principale per confrontare
+   i materiali. Il tipo esplicito OSM prevale sull'idea che una strada di paese
+   debba essere necessariamente sterrata.
+3. Prova il cavalcavia nei pressi di **46.57558, 11.67248**, raggiungendolo da un
+   imbocco. Confronta il passaggio sopra e quello sotto e osserva `Ponte` nell'HUD.
+4. Prova l'imbocco nei pressi di **46.57366, 11.66747**. Nelle gallerie il puntino
+   continua lungo il tracciato coperto; l'HUD indica
+   `Galleria`. **V** controlla la posizione anche sul livello sotterraneo.
+5. Attraversa un bordo di chunk: vegetazione, livello attivo e materiali devono
+   rimanere coerenti dopo `[stream] scena aggiornata`.
+
+I moduli neutrali sono `core/road_styles.py`, `core/road_levels.py`,
+`core/vegetation.py` e `core/vegetation_models.py`. Gli adattatori Panda3D sono
+`rendering/panda3d/structures.py` e `vegetation.py`. I cataloghi di modelli e
+materiali si possono rimpiazzare senza modificare parser, DEM o collisioni base.

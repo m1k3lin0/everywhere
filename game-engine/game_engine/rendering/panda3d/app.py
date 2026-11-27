@@ -122,7 +122,16 @@ class GameApplication(PandaRenderer):
         frame, scene, collision_world = self.pending_snapshot
         lat, lon = self.frame.geographic(self.player.x, self.player.y)
         x, y = frame.project(lat, lon)
-        if self.bootstrap_tile is not None and not can_stand(scene, x, y, self.player.radius):
+        levels=self.pending_visuals.road_levels
+        profile=levels.profiles.get(self.player.road_id)
+        previous=self.session.road_levels.profiles.get(self.player.road_id)
+        if profile is None and previous is not None:
+            candidates=[p for p in levels.profiles.values() if p.road.tunnel==previous.road.tunnel
+                        and p.road.layer==previous.road.layer and p.contains(x,y)]
+            old_height=previous.height_at(self.player.x,self.player.y)
+            profile=min(candidates,key=lambda p:abs(p.height_at(x,y)-old_height),default=None)
+        underground=profile is not None and profile.road.tunnel and profile.contains(x,y)
+        if self.bootstrap_tile is not None and not (underground or can_stand(scene,x,y,self.player.radius)):
             # Alla prima apertura si puo scegliere un punto libero; durante il
             # gioco gli aggiornamenti non teletrasportano invece il giocatore.
             bounds = frame.bounds_for(self.bootstrap_tile)
@@ -130,7 +139,7 @@ class GameApplication(PandaRenderer):
             free = spawn_player(initial_region)
             x, y = free.x, free.y
             print("Punto iniziale occupato: scelta una posizione libera nello stesso chunk.")
-        if not can_stand(scene, x, y, self.player.radius):
+        if not (underground or can_stand(scene,x,y,self.player.radius)):
             # Non pubblicare una scena che metterebbe il giocatore dentro un ostacolo.
             self.pending_visuals.close()
             self.stream.dirty = True
@@ -145,7 +154,7 @@ class GameApplication(PandaRenderer):
             self.render.clearTexture()
             self.scene, self.frame = scene, frame
             self.stream.reference = frame
-            self.session.set_scene(scene, collision_world)
+            self.session.set_scene(scene,collision_world,position=(x,y))
             self.player.x, self.player.y = x, y
             visual = self.pending_visuals
             self.active_visuals = visual

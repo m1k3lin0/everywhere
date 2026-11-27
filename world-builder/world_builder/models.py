@@ -58,6 +58,13 @@ class Road:
     width: float
     road_class: str = "street"
     highway: str = "residential"
+    bridge: bool = False
+    tunnel: bool = False
+    layer: int = 0
+    surface: str = ""
+    tracktype: str = ""
+    lanes: str = ""
+    tunnel_kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -67,6 +74,8 @@ class Surface:
     layer: str
     outer: Ring
     holes: tuple[Ring, ...] = ()
+    kind: str = ""
+    tags: tuple[tuple[str,str],...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,6 +92,12 @@ class WorldScene:
     tiles: tuple[tuple[int, int, int], ...] = ()
     playable_polygons: tuple[Surface, ...] = ()
     terrain: object | None = None  # TerrainPatch neutrale, opzionale; la fisica resta in XY.
+
+
+def road_layer(entry):
+    """Layer ordina le strade: non e una quota in metri. I valori invalidi usano il tipo."""
+    try:return max(-10,min(10,int(entry.get("layer"))))
+    except (ValueError,TypeError):return 0 if entry.get("tunnel_kind") in ("building_passage","avalanche_protector","covered") else -1 if entry.get("tunnel") else 1 if entry.get("bridge") else 0
 
 
 def read_ring(points) -> Ring:
@@ -149,9 +164,6 @@ def scene_from_document(document, *, catalog=None) -> WorldScene:
 
     for chunk in chunks:
         for entry in chunk["layers"].get("roads", []):
-            if entry.get("tunnel"):
-                continue
-
             points = read_ring(entry["points"])
             if len(points) < 2:
                 continue
@@ -165,6 +177,10 @@ def scene_from_document(document, *, catalog=None) -> WorldScene:
                     width=float(entry["width"]),
                     road_class=entry.get("class", "street"),
                     highway=entry.get("highway", "residential"),
+                    bridge=bool(entry.get("bridge")),tunnel=bool(entry.get("tunnel")),
+                    layer=road_layer(entry),surface=entry.get("surface") or "",
+                    tracktype=entry.get("tracktype") or "",lanes=str(entry.get("lanes") or ""),
+                    tunnel_kind=entry.get("tunnel_kind") or "",
                 ),
             )
 
@@ -178,7 +194,8 @@ def scene_from_document(document, *, catalog=None) -> WorldScene:
                 surfaces_by_id.setdefault(
                     key,
                     Surface(
-                        id=entry["id"], layer=layer,
+                        id=entry["id"], layer=layer,kind=entry.get("kind", ""),
+                        tags=tuple(sorted(entry.get("vegetation_tags",{}).items())),
                         outer=read_ring(entry["outer"]),
                         holes=tuple(read_ring(r) for r in entry.get("holes", [])),
                     ),

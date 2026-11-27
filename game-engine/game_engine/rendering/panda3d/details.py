@@ -9,6 +9,7 @@ from game_engine.core.player import distance_to_segment, point_in_ring
 from game_engine.rendering.panda3d.roads import create_mesh, road_faces
 from game_engine.rendering.panda3d.textures import texture_mesh
 from game_engine.core.terrain import drape_faces
+from game_engine.core.road_styles import road_style
 from .terrain_surfaces import surface_node
 
 
@@ -28,7 +29,7 @@ def strip_faces(start, end, width, z):
 
 def road_markings(road):
     """Segnaletica stilizzata, non una ricostruzione dei segni stradali OSM."""
-    if road.width < 6 or road.road_class not in ("street", "major"):
+    if not road_style(road).markings:
         return []
     faces = []
     travelled = 0.0
@@ -177,15 +178,18 @@ class UrbanDetails:
         for offset in range(0,len(roads),batch):
             curbs, markings = [], []
             for road in roads[offset:offset+batch]:
-                if road.road_class in ("street", "major"):
+                style=road_style(road)
+                if style.sidewalk and not road.bridge and not road.tunnel:
                     curbs.extend(road_faces(replace(road,width=road.width+2.0),getattr(self.view,"street_layout",None)))
-                markings.extend(road_markings(road))
+                paint=road_markings(road)
+                layout=getattr(self.view,"street_layout",None)
+                if layout is not None and not (road.bridge or road.tunnel):paint=layout.markings(paint)
+                levels=getattr(self.view,"road_levels",None)
+                markings.extend(levels.faces(road,paint) if levels is not None else drape_faces(paint,getattr(self.view,"terrain",None)))
             visual = self.mesh(f"sidewalks-{offset}", curbs, (0.72, 0.70, 0.63, 1), "paving", 4)
             if visual is not None:
                 visual.setZ(-0.012)
-            layout=getattr(self.view,"street_layout",None)
-            if layout is not None:markings=layout.markings(markings)
-            self.mesh(f"road-markings-{offset}", markings, (0.90, 0.87, 0.71, 1))
+            self.mesh(f"road-markings-{offset}",markings,(.90,.87,.71,1),on_ground=False)
             yield
 
     def draw_roof_equipment(self):

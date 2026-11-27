@@ -10,6 +10,7 @@ class TopDownCamera:
         """Imposta prospettiva verticale, limiti di zoom e quota minima sopra i tetti."""
         self.camera = camera
         self.settings = settings
+        self.relief_view=False
         self.half_fov_tangent = tan(radians(settings.horizontal_fov / 2))
         # Evita di portare la camera dentro gli edifici quando si avvicina.
         safe_width = (highest_roof + 25.0) * 2 * self.half_fov_tangent
@@ -37,7 +38,7 @@ class TopDownCamera:
         """Ripristina l'ampiezza iniziale della camera rispettando il limite di altezza corrente."""
         self.width = self.clamp_width(self.settings.view_width)
 
-    def follow(self, x, y, horizontal_pixels=None,ground_height=0):
+    def follow(self, x, y, horizontal_pixels=None,ground_height=0,surface_height=None):
         """Centra la camera verticalmente sul giocatore mantenendo il nord verso l'alto."""
         if horizontal_pixels and self.settings.snap_camera:
             # Passi di un pixel al suolo per limitare lo scintillio della mappa.
@@ -46,4 +47,7 @@ class TopDownCamera:
             y = round(y / step) * step
 
         altitude = self.width / (2 * self.half_fov_tangent)
-        self.camera.setPos(x, y, altitude+ground_height)
+        if surface_height is not None:altitude=max(altitude,surface_height-ground_height+50)
+        tilt=25 if self.relief_view else 0
+        self.camera.setPos(x,y-altitude*tan(radians(tilt)),altitude+ground_height)
+        self.camera.setHpr(0,-90+tilt,0)

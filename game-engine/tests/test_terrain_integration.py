@@ -65,7 +65,8 @@ class TerrainIntegrationTests(unittest.TestCase):
         terrain=patch()
         marker=NodePath("marker")
         stub=SimpleNamespace(player=SimpleNamespace(x=30,y=30),player_visual=marker,
-                             terrain_height=lambda:float(terrain.height_at(30,30)))
+                             terrain_height=lambda:float(terrain.height_at(30,30)),
+                             player_height=lambda:float(terrain.height_at(30,30)))
         PandaRenderer.sync_player_visual(stub)
         self.assertAlmostEqual(marker.getZ(),525.2,places=3)
         root=NodePath("world")

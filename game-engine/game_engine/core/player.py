@@ -13,6 +13,7 @@ class Player:
     y: float
     radius: float = 0.5
     speed: float = 12.0  # metri al secondo
+    road_id: str | None = None
 
 
 def point_in_ring(x, y, ring):

@@ -259,6 +259,9 @@ def parse_chunk(raw, bounds):
                         "id": eid, "highway": hw, "class": cls[0],
                         "width": parse_meters(tags.get("width")) or cls[1],
                         "bridge": flag(tags, "bridge"), "tunnel": flag(tags, "tunnel"),
+                        "layer": tags.get("layer"), "surface":tags.get("surface"),
+                        "tunnel_kind":tags.get("tunnel"),
+                        "tracktype":tags.get("tracktype"), "lanes":tags.get("lanes"),
                         "oneway": tags.get("oneway") == "yes",
                         "name": name, "points": pts})
 
@@ -286,10 +289,11 @@ def parse_chunk(raw, bounds):
 
         # --- verde ---
         gkind = tags.get("leisure") if tags.get("leisure") in ("park", "garden", "pitch") \
-            else tags.get("landuse") if tags.get("landuse") in ("grass", "forest", "meadow") else None
+            else tags.get("landuse") if tags.get("landuse") in ("grass", "forest", "meadow", "orchard", "vineyard") \
+            else tags.get("natural") if tags.get("natural") in ("wood","scrub","heath") else None
         if gkind:
             for i, (ring, holes) in enumerate(get_polys()):
-                out["green"].append(poly_entry(eid, i, ring, holes, {"kind": gkind, "name": name}))
+                out["green"].append(poly_entry(eid, i, ring, holes, {"kind":gkind,"name":name,"vegetation_tags":{k:tags[k] for k in ("leaf_type","leaf_cycle","genus","species","crop") if k in tags}}))
 
         # --- monumenti / punti d'interesse (servono per i modelli speciali) ---
         if keep_landmark(tags):

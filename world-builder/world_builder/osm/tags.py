@@ -1,6 +1,6 @@
 """Versione e campi semantici OSM conservati per il riconoscimento offline."""
 
-FEATURE_SCHEMA = 2
+FEATURE_SCHEMA = 4
 RELATION_SCHEMA = 2
 PBF_KEYS = ("building", "building:part", "highway", "railway", "natural", "waterway", "leisure",
             "landuse", "historic", "heritage", "tourism", "place", "wikidata", "man_made",

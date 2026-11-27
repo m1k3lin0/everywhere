@@ -1,6 +1,7 @@
 """Collisioni continue del cerchio del giocatore contro edifici e limiti caricati."""
 
 from game_engine.core.player import distance_to_segment, touches_building
+from shapely.geometry import LineString
 from world_builder.coverage import coverage_edges, inside_coverage
 
 
@@ -31,6 +32,7 @@ class CollisionWorld:
     def __init__(self, scene):
         """Precalcola bordi degli edifici e limiti caricati per i controlli del movimento."""
         self.bounds = scene.bounds
+        self.active_profile=None
         self.rectangles = scene.loaded_bounds or (scene.bounds,)
         self.playable_polygons = scene.playable_polygons
         self.coverage_edges = coverage_edges(self.rectangles, self.playable_polygons)
@@ -76,6 +78,10 @@ class CollisionWorld:
                for a, b in self.coverage_edges):
             return False
 
+        profile=self.active_profile
+        if profile is not None and not profile.allows(start,end):return False
+        if profile is not None and profile.road.tunnel and profile.corridor.covers(LineString((start,end))):
+            return True
         for building, bounds, edges in self.obstacles:
             bx1, by1, bx2, by2 = bounds
 
