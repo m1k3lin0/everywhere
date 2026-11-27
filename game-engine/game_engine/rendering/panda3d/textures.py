@@ -14,7 +14,7 @@ from panda3d.core import (
 ASSET_DIR = Path(__file__).resolve().parents[3] / "assets" / "textures"
 TEXTURE_NAMES = (
     "ground", "asphalt", "paving", "grass", "water",
-    "roof_tiles", "roof_flat", "facade", "vent", "gravel", "dirt", "stone", "concrete", "wood",
+    "roof_tiles", "roof_flat", "facade", "vent", "gravel", "dirt", "stone", "concrete", "wood", "rail_track",
 )
 
 
@@ -27,6 +27,15 @@ def generate_texture(name, size=64):
     for y in range(size):
         for x in range(size):
             value = 0.90 + rng.choice((-0.06, -0.02, 0, 0.03, 0.06))
+            if name=="rail_track":
+                # Ballast e traversine, mentre le due rotaie sono geometria separata.
+                value=rng.choice((.48,.56,.63,.70,.78))
+                rgb=(value,value*.97,value*.90)
+                if 6<=x<size-6 and y%size<max(2,size//4):
+                    rgb=(.40,.30,.21)
+                    if y%size in (0,1):rgb=(.29,.24,.18)
+                image.setXel(x,y,*rgb)
+                continue
             if name == "ground":
                 if (x + y // 16 * 8) % 32 == 0 or y % 16 == 0:
                     value = 0.76

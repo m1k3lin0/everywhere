@@ -117,3 +117,15 @@ frutteti. Nessun nuovo livello numerico viene aggiunto al formato SQLite.
 L'aggiornamento dei settori e dei chunk avviene dal PBF locale e mantiene l'ID del
 dataset e il formato dell'indice. Modelli e distribuzione degli alberi vengono
 calcolati per la scena e non duplicano il dataset sorgente.
+
+
+## Ferrovie (feature_schema 5)
+
+Il livello numerico `railways` rimane invariato. I tracciati conservano ora
+`railway`, `bridge`, `tunnel`, `tunnel_kind`, `layer`, `gauge` e `service`; i tunnel
+non vengono eliminati dal parsing. La scena neutrale deduplica per ID e converte
+lo scartamento OSM da millimetri a metri. I tipi attivi supportati sono `rail`,
+`light_rail`, `tram`, `narrow_gauge`, `funicular` e `subway`. I vecchi settori vengono
+aggiornati localmente su richiesta, conservando ID del dataset e indice PBF.
+Le curve di quota e il campo d'ombra sono presentazione derivata dal DEM in RAM:
+non modificano il formato dei raster, le quote o le geometrie OSM.

@@ -17,6 +17,8 @@ from game_engine.core.road_levels import RoadLevels
 from game_engine.core.road_styles import road_style
 from .structures import build_structures
 from .vegetation import build_vegetation
+from .railways import build_railways
+from .contours import build_contours
 
 
 class SceneVisuals:
@@ -49,10 +51,12 @@ class SceneVisuals:
 
     def build_iter(self):
         """Costruisce i nodi grafici a piccoli gruppi e cede il controllo tra un gruppo e l'altro."""
-        ground=terrain_node(self.terrain,datum=0) if self.terrain is not None else create_ground_node(self.scene)
+        ground=terrain_node(self.terrain,datum=0,lighting=self.relief.field.heights) if self.terrain is not None else create_ground_node(self.scene)
         self.ground_visual = self.root.attachNewNode(ground)
         self.ground_visual.setZ(-0.05)
         if self.terrain is None:self.ground_visual.setColor(*GROUND_COLOR)
+        build_contours(self.root,self.terrain,self.scene.bounds)
+        yield
         roads_root = self.root.attachNewNode("roads")
         from game_engine.rendering.panda3d.textures import texture_mesh
         road_batch=5 if self.terrain is not None else 20
@@ -70,6 +74,7 @@ class SceneVisuals:
                 if self.relief is not None:self.relief.apply(visual,style.color)
             yield
         yield from build_structures(self.root,self.road_levels)
+        yield from build_railways(self.root,self.scene,self.textures,self.relief)
 
         for building in self.scene.buildings:
             visual = self.buildings_root.attachNewNode(building.id)

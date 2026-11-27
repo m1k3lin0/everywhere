@@ -163,6 +163,7 @@ class GameApplication(PandaRenderer):
             if not enabled:
                 self.urban.toggle()
             visual.root.show()
+            self.apply_contour_visibility()
             self.sync_player_visual()
             self.bootstrap_tile = None
             self.player_visual.show()

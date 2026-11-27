@@ -56,15 +56,69 @@ def sample_patch(source:ElevationSource,lat,lon,width=8000,spacing=60):
     return TerrainPatch(frame,xs,ys,np.asarray(heights,dtype=np.float32),source.attribution)
 
 
+def smooth_relief(values,radius):
+    """Media separabile in NumPy: mette in evidenza vallate e dorsali a scala ampia."""
+    radius=max(1,int(radius));size=radius*2+1
+    padded=np.pad(values,((0,0),(radius,radius)),mode="edge")
+    sums=np.cumsum(np.pad(padded,((0,0),(1,0))),axis=1,dtype=float)
+    result=(sums[:,size:]-sums[:,:-size])/size
+    padded=np.pad(result,((radius,radius),(0,0)),mode="edge")
+    sums=np.cumsum(np.pad(padded,((1,0),(0,0))),axis=0,dtype=float)
+    return (sums[size:]-sums[:-size])/size
+
+
 def relief_shade(patch):
-    """Luce cartografica da nord-ovest: pendii leggibili, senza modificare le quote."""
-    dy,dx=np.gradient(patch.heights,float(patch.ys[1]-patch.ys[0]),patch.spacing)
+    """Combina luce locale, forma ampia dei versanti e ombre del rilievo precalcolate."""
+    h=patch.heights
+    sy=float(patch.ys[1]-patch.ys[0]);sx=patch.spacing
+    dy,dx=np.gradient(h,sy,sx)
     direction=(dx-dy)/np.sqrt(2)
-    shade=.96+.27*np.tanh(direction*3.5)-.08*np.tanh(np.hypot(dx,dy))
-    return np.clip(shade,.66,1.15).astype(np.float32)
+    broad=smooth_relief(h,max(1,min(8,round(150/sx))))
+    shape=np.tanh((h-broad)/40)
+    shadow=np.zeros_like(h)
+    rows=np.arange(h.shape[0]);columns=np.arange(h.shape[1])
+    # Cinque letture vettoriali verso nord-ovest, fino a circa 800 m. Non ci
+    # sono luci dinamiche, ray tracing o calcoli ripetuti durante il movimento.
+    for distance in (90,180,330,540,810):
+        ox=max(1,round(distance/(np.sqrt(2)*sx)))
+        oy=max(1,round(distance/(np.sqrt(2)*sy)))
+        neighbor=h[np.ix_(np.minimum(rows+oy,h.shape[0]-1),np.maximum(columns-ox,0))]
+        actual_distance=np.hypot(ox*sx,oy*sy)
+        obstruction=neighbor-h-actual_distance*.4663
+        shadow=np.maximum(shadow,np.clip(obstruction/55,0,1))
+    shadow=smooth_relief(shadow,1)
+    shade=.97+.25*np.tanh(direction*3.0)+.09*shape-.06*np.tanh(np.hypot(dx,dy))-.20*shadow
+    return np.clip(shade,.66,1.19).astype(np.float32)
 
 
-def relief_colors(patch,shaded=True):
+def contour_segments(patch,interval=25,max_segments=12000):
+    """Interseca i triangoli DEM con quote regolari; restituisce linee, senza cambiare il suolo."""
+    from math import ceil,floor
+    if interval<=0 or max_segments<1:raise ValueError("Parametri delle curve di quota non validi")
+    count=0
+    h=patch.heights
+    for j in range(len(patch.ys)-1):
+        for i in range(len(patch.xs)-1):
+            a=(float(patch.xs[i]),float(patch.ys[j]),float(h[j,i]))
+            b=(float(patch.xs[i+1]),float(patch.ys[j]),float(h[j,i+1]))
+            c=(float(patch.xs[i+1]),float(patch.ys[j+1]),float(h[j+1,i+1]))
+            d=(float(patch.xs[i]),float(patch.ys[j+1]),float(h[j+1,i]))
+            for triangle in ((a,b,c),(a,c,d)):
+                lower=min(p[2] for p in triangle);upper=max(p[2] for p in triangle)
+                if upper-lower<1e-6:continue
+                for index in range(ceil(lower/interval),floor(upper/interval)+1):
+                    level=index*interval;points=[]
+                    for p,q in zip(triangle,(*triangle[1:],triangle[0])):
+                        if p[2]<=level<q[2] or q[2]<=level<p[2]:
+                            t=(level-p[2])/(q[2]-p[2])
+                            points.append((p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1]),level))
+                    if len(points)==2:
+                        yield points[0],points[1],index%4==0
+                        count+=1
+                        if count>=max_segments:return
+
+
+def relief_colors(patch,shaded=True,shade=None):
     """Combina una tinta altimetrica continua e luce da nord-ovest, senza ombre nere."""
     h=patch.heights
     # La vecchia scala si saturava a 1400 m, rendendo indistinguibili molti
@@ -74,5 +128,5 @@ def relief_colors(patch,shaded=True):
                       (.73,.69,.56),(.80,.79,.73),(.91,.91,.88)))
     colors=np.stack([np.interp(h,stops,palette[:,i]) for i in range(3)],axis=-1)
     if shaded:
-        colors*=relief_shade(patch)[...,None]
+        colors*=(relief_shade(patch) if shade is None else shade)[...,None]
     return np.clip(colors,0,1).astype(np.float32)

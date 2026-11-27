@@ -265,13 +265,14 @@ def parse_chunk(raw, bounds):
                         "oneway": tags.get("oneway") == "yes",
                         "name": name, "points": pts})
 
-        # --- ferrovie in superficie ---
-        if tags.get("railway") in ("rail", "light_rail", "tram") and el["type"] == "way" \
-                and not flag(tags, "tunnel"):
+        # --- ferrovie: conserva anche livello e tracciati coperti ---
+        if tags.get("railway") in ("rail","light_rail","tram","narrow_gauge","funicular","subway") and el["type"]=="way":
             pts = way_points(el.get("geometry"), proj)
             if len(pts) >= 2:
                 out["railways"].append({"id": eid, "railway": tags["railway"],
-                                        "bridge": flag(tags, "bridge"), "points": pts})
+                                        "bridge":flag(tags,"bridge"),"tunnel":flag(tags,"tunnel"),
+                                        "tunnel_kind":tags.get("tunnel"),"layer":tags.get("layer"),
+                                        "gauge":tags.get("gauge"),"service":tags.get("service"),"points":pts})
 
         # --- acqua ---
         if tags.get("natural") == "water" or tags.get("waterway") == "riverbank":

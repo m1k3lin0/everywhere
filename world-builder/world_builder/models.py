@@ -68,6 +68,39 @@ class Road:
 
 
 @dataclass(frozen=True)
+class Railway:
+    """Singolo asse ferroviario OSM; scartamento in metri e nessun legame con il renderer."""
+    id:str
+    points:Ring
+    railway:str="rail"
+    gauge:float=1.435
+    bridge:bool=False
+    tunnel:bool=False
+    layer:int=0
+    tunnel_kind:str=""
+    service:str=""
+
+    @property
+    def width(self):
+        """Larghezza stilizzata della massicciata intorno alle due rotaie."""
+        return self.gauge+1.8
+
+    def as_road(self):
+        """Adatta il tracciato ai profili di ponti e gallerie gia condivisi con le strade."""
+        return Road("rail:"+self.id,self.points,self.width,highway="railway",bridge=self.bridge,
+                    tunnel=self.tunnel,layer=self.layer,tunnel_kind=self.tunnel_kind)
+
+
+def railway_gauge(entry):
+    """OSM esprime gauge in millimetri; i valori assenti usano un ripiego dichiarato."""
+    fallback=1.0 if entry.get("railway")=="narrow_gauge" else 1.435
+    try:
+        gauge=float(str(entry.get("gauge","")).split(";")[0])/1000
+        return gauge if .5<=gauge<=2.2 else fallback
+    except (ValueError,TypeError):return fallback
+
+
+@dataclass(frozen=True)
 class Surface:
     """Poligono di acqua, verde, piazza o copertura, con eventuali anelli interni."""
     id: str
@@ -92,6 +125,7 @@ class WorldScene:
     tiles: tuple[tuple[int, int, int], ...] = ()
     playable_polygons: tuple[Surface, ...] = ()
     terrain: object | None = None  # TerrainPatch neutrale, opzionale; la fisica resta in XY.
+    railways: tuple[Railway,...] = ()
 
 
 def road_layer(entry):
@@ -184,6 +218,16 @@ def scene_from_document(document, *, catalog=None) -> WorldScene:
                 ),
             )
 
+    railways_by_id={}
+    for chunk in chunks:
+        for entry in chunk["layers"].get("railways",[]):
+            points=read_ring(entry.get("points",()))
+            if len(points)<2 or len(set(points))<2:continue
+            railways_by_id.setdefault(entry["id"],Railway(
+                entry["id"],points,entry.get("railway","rail"),railway_gauge(entry),
+                bool(entry.get("bridge")),bool(entry.get("tunnel")),road_layer(entry),
+                entry.get("tunnel_kind") or "",entry.get("service") or ""))
+
     surfaces_by_id = {}
     for chunk in chunks:
         for layer in ("green", "squares", "water"):
@@ -217,6 +261,7 @@ def scene_from_document(document, *, catalog=None) -> WorldScene:
         buildings=tuple(buildings),
         attribution=document["attribution"],
         roads=tuple(roads_by_id.values()),
+        railways=tuple(railways_by_id.values()),
         surfaces=tuple(surfaces_by_id.values()),
         loaded_bounds=tuple(tuple(c["bounds_m"]) for c in chunks),
         tiles=tuple(tuple(c["tile"]) for c in chunks if "tile" in c),

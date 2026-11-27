@@ -22,6 +22,7 @@ class PandaRenderer(ShowBase):
         super().__init__()
         self.scene = scene
         self.view_settings = settings
+        self.contours_enabled=True
         self.disableMouse()
         self.setBackgroundColor(*GROUND_COLOR[:3])
         self.render.setAntialias(AntialiasAttrib.MNone)
@@ -62,6 +63,7 @@ class PandaRenderer(ShowBase):
         self.accept("p", self.toggle_pixels)
         self.accept("v", self.check_position)
         self.accept("c",self.toggle_relief_camera)
+        self.accept("h",self.toggle_contours)
         self.accept("escape", self.userExit)
         self.follow_player()
         self.refresh_hud()
@@ -162,7 +164,7 @@ class PandaRenderer(ShowBase):
             align=TextNode.ALeft, mayChange=True,
         )
         self.help_label = OnscreenText(
-            text="WASD/frecce: muovi | Shift: turbo | Rotella: zoom | R: reset | P: pixel | T: texture | C: rilievo | V: verifica",
+            text="WASD/frecce: muovi | Shift: turbo | Rotella: zoom | R: reset | P: pixel | T: texture | C: inclina | H: quote | V: verifica",
             pos=(-1.72, -0.89), scale=0.031,
             fg=(1, 1, 1, 1), shadow=(0, 0, 0, 0.8), align=TextNode.ALeft,
         )
@@ -193,6 +195,16 @@ class PandaRenderer(ShowBase):
                 self.topdown.width=safe
         self.topdown.follow(self.player.x,self.player.y,pixels,ground_height=self.player_height(),
                             surface_height=self.terrain_height())
+
+    def apply_contour_visibility(self):
+        """Applica la scelta anche alle scene pubblicate durante lo streaming."""
+        for node in self.render.findAllMatches("**/terrain-contours"):
+            node.show() if self.contours_enabled else node.hide()
+
+    def toggle_contours(self):
+        """Alterna le curve di quota; camera, geometrie e quote restano identiche."""
+        self.contours_enabled=not self.contours_enabled
+        self.apply_contour_visibility()
 
     def toggle_relief_camera(self):
         """Alterna la vista verticale e una lieve inclinazione per leggere fisicamente i rilievi."""

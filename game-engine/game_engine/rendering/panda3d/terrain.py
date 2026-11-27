@@ -5,9 +5,9 @@ from panda3d.core import Geom,GeomNode,GeomTriangles,GeomVertexData,GeomVertexFo
 from world_builder.terrain.surface import relief_colors
 
 
-def terrain_node(patch,*,shaded=True,vertical_scale=1,datum=None):
+def terrain_node(patch,*,shaded=True,vertical_scale=1,datum=None,lighting=None):
     """Condivide i vertici fra triangoli; l'esagerazione visiva non modifica le quote sorgente."""
-    colors=relief_colors(patch,shaded)
+    colors=relief_colors(patch,shaded,shade=lighting)
     rows,columns=patch.heights.shape
     data=GeomVertexData("terrain",GeomVertexFormat.getV3c4(),Geom.UHStatic)
     data.setNumRows(rows*columns)

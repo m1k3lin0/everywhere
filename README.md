@@ -475,3 +475,62 @@ I moduli neutrali sono `core/road_styles.py`, `core/road_levels.py`,
 `core/vegetation.py` e `core/vegetation_models.py`. Gli adattatori Panda3D sono
 `rendering/panda3d/structures.py` e `vegetation.py`. I cataloghi di modelli e
 materiali si possono rimpiazzare senza modificare parser, DEM o collisioni base.
+
+
+## Rilievo nella vista verticale e binari
+
+La vista principale rimane verticale: **C** e una scelta opzionale per inclinare
+la camera. Per leggere meglio il rilievo dall'alto si combinano ora la luce locale,
+la forma delle dorsali e vallate a scala ampia e le ombre dei versanti precalcolate
+sul DEM. Il campo e condiviso fra terreno e materiali del suolo e viene preparato
+una volta per scena. Quote, edifici, camera e movimento non vengono deformati.
+
+Le curve di quota sono discrete: passo 25 m, linee principali ogni 100 m,
+trasparenza leggera e massimo 12000 segmenti statici nella zona caricata. **H**
+le mostra/nasconde anche dopo un cambio di chunk. Restano sotto strade e binari;
+non sono ostacoli e non aggiungono fisica. E possibile tenerle spente e usare
+soltanto le nuove ombre ampie del terreno.
+
+Le ferrovie gia presenti nel PBF ora arrivano a `WorldScene.railways`. Sono
+rappresentate con massicciata e traversine in `rail_track.png`, generata localmente
+se manca e sostituibile come le altre texture, piu due rotaie geometriche. Le UV
+seguono la distanza lungo il tracciato OSM, cosi le traversine non scorrono con
+la camera. Dove presente, `gauge` sceglie lo scartamento; altrimenti il ripiego e
+1.435 m (1 m per `narrow_gauge`). Gli attraversamenti a raso mantengono visibile
+l'asfalto fra le rotaie. Ponti e gallerie ferroviarie riusano i profili leggeri gia
+usati dalle strade; non vengono aggiunti treni, collisioni o nuovi dataset.
+Gli alberi evitano anche le fasce dei binari in superficie.
+
+I componenti sono `world_builder/terrain/surface.py` per ombre e curve neutrali,
+`rendering/panda3d/contours.py` per le linee, `core/railways.py` per geometrie e UV,
+`rendering/panda3d/railways.py` per l'adattatore. Le informazioni ferroviarie
+aggiuntive vengono recuperate dal PBF locale aggiornando i settori richiesti
+(`feature_schema=5`); non viene rigenerata l'intera Italia.
+
+### Come provare queste modifiche
+
+Da `everywhere`:
+
+```powershell
+.\venv\Scripts\python.exe game-engine/play.py --terrain --lat 46.57521 --lon 11.67214
+```
+
+Allontana lo zoom lasciando la camera verticale e confronta i versanti. **H**
+alterna le curve di quota; **C** rimane disponibile ma non e necessario per
+attivare i nuovi effetti del rilievo. Muoviti e attraversa un bordo di chunk:
+la scelta di **H** deve rimanere coerente.
+
+Per i binari prova l'area della stazione di Bolzano:
+
+```powershell
+.\venv\Scripts\python.exe game-engine/play.py --terrain --lat 46.49680 --lon 11.35810
+```
+
+Avvicina lo zoom per distinguere traversine e due rotaie; muoviti e controlla
+che la texture rimanga ancorata al tracciato. Agli attraversamenti stradali
+l'asfalto deve rimanere visibile. La prima apertura puo richiedere la generazione
+o l'aggiornamento del settore dal PBF gia sul disco.
+
+Per questa modifica sono stati aggiunti test di regressione e verificata solo
+la sintassi: la prova nel gioco e lasciata all'utente. I test, se desiderato,
+si eseguono con `python run_tests.py` usando il virtualenv del progetto.

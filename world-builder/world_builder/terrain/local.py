@@ -27,7 +27,10 @@ def attach_terrain(scene,*,source=None,cache=None):
         xs,ys=zip(*building.outer)
         left,bottom=min(left,min(xs)),min(bottom,min(ys))
         right,top=max(right,max(xs)),max(top,max(ys))
-    for road in scene.roads:
+    # I binari ordinari sono ritagliati sui chunk caricati: non occorre
+    # campionare un lungo asse ferroviario fuori schermo. Solo ponti e gallerie
+    # richiedono le quote degli imbocchi completi.
+    for road in (*scene.roads,*(r for r in scene.railways if r.bridge or r.tunnel)):
         xs,ys=zip(*road.points)
         left,bottom=min(left,min(xs)),min(bottom,min(ys))
         right,top=max(right,max(xs)),max(top,max(ys))

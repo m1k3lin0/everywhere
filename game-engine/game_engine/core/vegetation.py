@@ -39,6 +39,7 @@ def vegetation(scene,limit=650):
     frame=GeoFrame.for_tile(scene.reference_tile)
     obstacles=[Polygon(p.outer,p.holes).buffer(2) for b in scene.buildings for p in b.collision_shapes]
     obstacles.extend(LineString(r.points).buffer(r.width/2+3) for r in scene.roads if not r.tunnel)
+    obstacles.extend(LineString(r.points).buffer(r.width/2+3) for r in scene.railways if not r.tunnel)
     tree=STRtree(obstacles)
     loaded=box(*scene.bounds)
     allowed={"forest","wood","orchard","park","garden","scrub","heath"}
