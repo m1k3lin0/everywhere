@@ -50,10 +50,12 @@ def apply_appearance(building, metadata, catalog):
     building.setdefault("render", {})["landmark"] = appearance.document()
 
 
-def decorate_document(document, catalog=None):
+def decorate_document(document, catalog=None, *, copy_document=True):
     """Unisce edifici e POI in una copia, senza modificare cache o riferimenti originali."""
     catalog = catalog or default_catalog(document.get("landmark_mode")=="enhanced")
-    result = deepcopy(document)
+    # Il builder puo passare un documento appena creato, di cui possiede tutti
+    # i dati mutabili; le API pubbliche continuano a proteggere gli originali.
+    result = deepcopy(document) if copy_document else document
     result["landmark_mode"] = "enhanced" if catalog.use_presets else "auto"
     chunks = result["chunks"]
     attach_parts(chunks)

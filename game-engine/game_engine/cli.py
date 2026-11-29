@@ -21,7 +21,7 @@ def initial_scene(provider, lat, lon, *, offline=True,catalog=None):
     bounds = frame.bounds_for(tile)
     placeholder = WorldScene(
         reference_tile=tile, origin_latlon=(frame.lat, frame.lon), bounds=bounds,
-        buildings=(), attribution="© OpenStreetMap contributors, ODbL",
+        buildings=(), attribution="Â© OpenStreetMap contributors, ODbL",
         loaded_bounds=(bounds,), tiles=(),
     )
     return placeholder, tile
@@ -38,12 +38,13 @@ def main(argv=None, *, renderer_factory=None, provider_factory=None):
     parser.add_argument("--terrain",action="store_true",help="Appoggia la scena sui DEM locali; nessun download")
     parser.add_argument("--dem-folder",type=Path,default=None)
     parser.add_argument("--elevation-dataset",type=Path,default=None,help="Dataset altimetrico locale")
-    parser.add_argument("--landmarks",choices=("auto","enhanced"),default="auto",
+    parser.add_argument("--landmarks",choices=("auto","enhanced"),default="enhanced",
                         help="auto usa solo OSM; enhanced abilita anche le rifiniture del catalogo locale")
+    parser.add_argument("--diagnostics",action="store_true",help="Mostra subito il pannello GPU e prestazioni (F3)")
     args = parser.parse_args(argv)
     provider = None
     try:
-        settings = StreamSettings(
+        settings = StreamSettings(radius=2,max_memory_chunks=128,complete_neighborhood=True,
                                   landmark_presets=args.landmarks=="enhanced",
                                   terrain_enabled=args.terrain,dem_folder=str(args.dem_folder) if args.dem_folder else None,
                                   elevation_dataset=str(args.elevation_dataset) if args.elevation_dataset else None,
@@ -69,6 +70,7 @@ def main(argv=None, *, renderer_factory=None, provider_factory=None):
             from game_engine.rendering.panda3d.app import GameApplication
             renderer_factory = GameApplication
         app = renderer_factory(scene, settings, provider=provider, bootstrap_tile=bootstrap_tile)
+        if args.diagnostics and hasattr(app,"diagnostics"):app.diagnostics.toggle()
         app.set_start_position(args.lat, args.lon)
         app.run()
     except (OSError, ValueError, RuntimeError) as error:

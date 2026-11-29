@@ -1,5 +1,6 @@
 """Mesh del suolo e delle strade; le collisioni usano altre strutture."""
 from math import cos, sin, hypot, tau
+from functools import lru_cache
 from panda3d.core import (Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat, GeomVertexWriter)
 ROAD_Z = 0.02
 
@@ -31,6 +32,15 @@ def create_mesh(name, faces):
     node.addGeom(geometry)
     return node
 
+@lru_cache(maxsize=64)
+def road_cap(radius,sides=12):
+    """Raccordo standard precalcolato per larghezza; posa e percorso appartengono alla strada."""
+    from game_engine.core.model_assets import model_tables
+    unit=model_tables().get('roads',{}).get('cap12') if sides==12 else None
+    if unit is not None:return tuple((x*radius,y*radius) for x,y in unit)
+    return tuple((cos(tau*i/sides)*radius,sin(tau*i/sides)*radius) for i in range(sides))
+
+
 def road_faces(road,layout=None):
     """Genera nastri e raccordi delle strade usando la larghezza in metri."""
     if layout is not None:return layout.road_faces(road,ROAD_Z)
@@ -52,12 +62,10 @@ def road_faces(road,layout=None):
         nx = -dy / length * radius
         ny = dx / length * radius
 
-        a = (x1 + nx, y1 + ny, ROAD_Z)
-        b = (x1 - nx, y1 - ny, ROAD_Z)
-        c = (x2 - nx, y2 - ny, ROAD_Z)
-        d = (x2 + nx, y2 + ny, ROAD_Z)
-
-        faces.extend(((a, b, c), (a, c, d)))
+        from game_engine.core.model_assets import model_tables
+        strip=model_tables().get('roads',{}).get('strip',(((0,1,0),(0,-1,0),(1,-1,0)),((0,1,0),(1,-1,0),(1,1,0))))
+        for template in strip:
+            faces.append(tuple((x1+u*dx+v*nx,y1+u*dy+v*ny,ROAD_Z) for u,v,z in template))
 
     # Dischi per raccordare i segmenti e chiudere le estremita.
     sides = 12
@@ -65,22 +73,11 @@ def road_faces(road,layout=None):
     for x, y in road.points:
         center = (x, y, ROAD_Z)
 
-        for index in range(sides):
-            angle1 = tau * index / sides
-            angle2 = tau * (index + 1) / sides
-
-            a = (
-                x + cos(angle1) * radius,
-                y + sin(angle1) * radius,
-                ROAD_Z,
-            )
-            b = (
-                x + cos(angle2) * radius,
-                y + sin(angle2) * radius,
-                ROAD_Z,
-            )
-
-            faces.append((center, a, b))
+        cap=road_cap(radius,sides)
+        for start,end in zip(cap,cap[1:]+cap[:1]):
+            a=(x+start[0],y+start[1],ROAD_Z)
+            b=(x+end[0],y+end[1],ROAD_Z)
+            faces.append((center,a,b))
 
     return faces
 

@@ -1,7 +1,8 @@
 """Dettagli grafici sostituibili; nessuna modifica alle collisioni."""
 
 from dataclasses import replace
-from math import hypot
+from math import hypot,ceil
+from panda3d.core import LineSegs
 from zlib import crc32
 
 from game_engine.rendering.panda3d.geometry import create_footprint
@@ -9,7 +10,13 @@ from game_engine.core.player import distance_to_segment, point_in_ring
 from game_engine.rendering.panda3d.roads import create_mesh, road_faces
 from game_engine.rendering.panda3d.textures import texture_mesh
 from game_engine.core.terrain import drape_faces
+from game_engine.core.building_style import building_style
+from game_engine.core.pedestrian import surface_edge_batches
 from game_engine.core.road_styles import road_style
+from game_engine.core.visual_theme import (
+    PAVEMENT_COLOR,SIDEWALK_COLOR,SQUARE_COLOR,GRASS_COLOR,WATER_COLOR,
+    ROAD_MARKING_COLOR,ROAD_COLORS,URBAN_EDGE_COLOR,
+)
 from .terrain_surfaces import surface_node
 
 
@@ -103,6 +110,9 @@ class UrbanDetails:
         self.root = view.render.attachNewNode("urban-details")
         self.root.setLightOff()
         self.root.setTwoSided(True)
+        self.surfaces_root=self.root.attachNewNode("surface-materials")
+        self.street_root=self.root.attachNewNode("street-details")
+        self.roof_root=self.root.attachNewNode("roof-details")
         self.enabled = True
         self.detail_count = 0
         if not defer:
@@ -114,14 +124,15 @@ class UrbanDetails:
         yield from self.apply_materials()
         yield from self.draw_surfaces()
         yield from self.draw_streets()
+        yield from self.draw_surface_edges()
         yield from self.draw_roof_equipment()
 
-    def mesh(self, name, faces, color, texture=None, tile_m=8,*,on_ground=True):
+    def mesh(self, name, faces, color, texture=None, tile_m=8,*,on_ground=True,parent=None):
         """Crea un nodo grafico con colore e materiale all'interno della radice dei dettagli."""
         if not faces:
             return None
         if on_ground:faces=drape_faces(faces,getattr(self.view,"terrain",None))
-        visual = self.root.attachNewNode(create_mesh(name, faces))
+        visual = (parent or self.street_root).attachNewNode(create_mesh(name, faces))
         visual.setColor(*color)
         if texture:
             texture_mesh(visual, self.textures.get(texture), tile_m)
@@ -132,64 +143,109 @@ class UrbanDetails:
     def apply_materials(self):
         """Applica texture deterministiche a terreno, tetti e pareti mantenendo le coordinate nel mondo."""
         view = self.view
-        if getattr(view,"terrain",None) is None:view.ground_visual.setColor(0.57, 0.55, 0.49, 1)
-        texture_mesh(view.ground_visual, self.textures.get("ground"), 12)
+        flat=getattr(view,"terrain",None) is None
+        if flat:view.ground_visual.setColor(*PAVEMENT_COLOR)
+        texture_mesh(view.ground_visual,self.textures.get("ground"),16 if flat else 12)
         if hasattr(view, "roads_visual"):
-            view.roads_visual.setColor(0.34, 0.35, 0.37, 1)
+            view.roads_visual.setColor(*ROAD_COLORS["major"])
             texture_mesh(view.roads_visual, self.textures.get("asphalt"), 6)
         yield
         visuals = {child.getName(): child for child in view.buildings_root.getChildren()}
-        tile_colors = ((0.72, 0.47, 0.33, 1), (0.64, 0.40, 0.29, 1), (0.70, 0.54, 0.39, 1))
         for building in view.scene.buildings:
-            if building.id in getattr(view, "landmark_ids", ()):
+            if building.id in getattr(view, "landmark_ids", ()) or building.id in getattr(view,"prototype_ids",()):
                 continue  # Il monumento ha gia materiali e copertura propri.
-            seed = crc32(building.id.encode("utf-8"))
-            flat = building.archetype in ("industrial", "highrise") or seed % 4 == 0
+            style = building_style(building)
             for child in visuals[building.id].getChildren():
                 if child.getName() == building.id:
-                    texture_mesh(child, self.textures.get("roof_flat" if flat else "roof_tiles"), 8,
+                    texture_mesh(child, self.textures.get(style.roof), 8,
                                  anchor=(min(p[0] for p in building.outer), min(p[1] for p in building.outer)))
-                    child.setColor(*(0.66, 0.67, 0.62, 1) if flat else tile_colors[seed % 3])
+                    child.setColor(*style.roof_color)
                 else:
-                    texture_mesh(child, self.textures.get("facade"), 8, facade=True)
+                    texture_mesh(child,self.textures.get(style.facade),style.bay_width,facade=True,
+                                 storey_m=style.storey_height)
+                    child.setColorScale(*style.wall_color)
             yield
 
     def draw_surfaces(self):
         """Disegna acqua, verde e piazze OSM con materiali sostituibili."""
         styles = {
-            "green": ("grass", (0.37, 0.51, 0.27, 1), -0.025, 6),
-            "squares": ("paving", (0.79, 0.75, 0.64, 1), -0.01, 6),
-            "water": ("water", (0.29, 0.51, 0.62, 1), 0.0, 8),
+            "green": ("grass", GRASS_COLOR, -0.025, 6),
+            "squares": ("paving", SQUARE_COLOR, -0.01, 6),
+            "water": ("water", WATER_COLOR, 0.0, 8),
         }
         for surface in sorted(self.view.scene.surfaces, key=lambda s: list(styles).index(s.layer)):
             name, color, height, tile_m = styles[surface.layer]
-            visual = self.root.attachNewNode(surface_node(surface,getattr(self.view,"terrain",None)))
+            if surface.layer=="water":
+                from game_engine.core.nature_style import water_color
+                color=water_color(surface)
+            l,b,r,t=self.view.scene.bounds
+            visual = self.surfaces_root.attachNewNode(surface_node(surface,getattr(self.view,"terrain",None),
+                                                          bounds=(l-1,b-1,r+1,t+1)))
             visual.setZ(height)
             visual.setColor(*color)
             texture_mesh(visual, self.textures.get(name), tile_m)
             relief=getattr(self.view,"relief",None)
             if relief is not None and surface.layer!="water":relief.apply(visual,color)
+            if surface.layer in ('green','squares'):
+                # Le coste sono contornate dal filtro colore, senza disegnare i
+                # bordi artificiali dei settori marini. Parchi e piazze hanno bordi reali.
+                outline=LineSegs('surface-black-outline');outline.setColor(0,0,0,1);outline.setThickness(1)
+                terrain=getattr(self.view,'terrain',None)
+                from shapely.geometry import LineString,box
+                from game_engine.core.barriers import lines
+                clip=box(l-1,b-1,r+1,t+1)
+                for ring in (surface.outer,*surface.holes):
+                    boundary=LineString((*ring,ring[0])).intersection(clip)
+                    for part in lines(boundary):
+                        points=tuple(part.coords)
+                        for start,end in zip(points,points[1:]):
+                            count=max(1,ceil(hypot(end[0]-start[0],end[1]-start[1])/15))
+                            for j in range(count+1):
+                                x=start[0]+(end[0]-start[0])*j/count;y=start[1]+(end[1]-start[1])*j/count
+                                z=(float(terrain.height_at(x,y)) if terrain is not None else 0)+.18
+                                if j==0:outline.moveTo(x,y,z)
+                                else:outline.drawTo(x,y,z)
+                self.surfaces_root.attachNewNode(outline.create())
             yield
 
     def draw_streets(self):
         """Aggiunge marciapiedi e segnaletica decorativa lungo le strade."""
         roads = self.view.scene.roads
+        from shapely.geometry import LineString
+        from shapely.ops import unary_union
+        from .roads import ROAD_Z
+        all_roads=unary_union([LineString(r.points).buffer(r.width/2,quad_segs=3)
+                              for r in roads if not (r.bridge or r.tunnel)])
         batch=5 if getattr(self.view,"terrain",None) is not None else 20
         for offset in range(0,len(roads),batch):
             curbs, markings = [], []
             for road in roads[offset:offset+batch]:
                 style=road_style(road)
-                if style.sidewalk and not road.bridge and not road.tunnel:
-                    curbs.extend(road_faces(replace(road,width=road.width+2.0),getattr(self.view,"street_layout",None)))
+                sidewalk=style.sidewalk
+                if road.highway in ('trunk','primary','secondary','tertiary','unclassified'):
+                    layout=getattr(self.view,'street_layout',None)
+                    sidewalk=layout is not None and layout.urban_frontage(road)
+                if sidewalk and not road.bridge and not road.tunnel:
+                    layout=getattr(self.view,"street_layout",None)
+                    ring=LineString(road.points).buffer(road.width/2+1,quad_segs=3).difference(all_roads)
+                    if layout is not None:curbs.extend(layout.triangles(layout.cut(ring),ROAD_Z-.012))
                 paint=road_markings(road)
                 layout=getattr(self.view,"street_layout",None)
                 if layout is not None and not (road.bridge or road.tunnel):paint=layout.markings(paint)
                 levels=getattr(self.view,"road_levels",None)
                 markings.extend(levels.faces(road,paint) if levels is not None else drape_faces(paint,getattr(self.view,"terrain",None)))
-            visual = self.mesh(f"sidewalks-{offset}", curbs, (0.72, 0.70, 0.63, 1), "paving", 4)
+            visual = self.mesh(f"sidewalks-{offset}", curbs, SIDEWALK_COLOR, "paving", 4)
             if visual is not None:
                 visual.setZ(-0.012)
-            self.mesh(f"road-markings-{offset}",markings,(.90,.87,.71,1),on_ground=False)
+            paint=self.mesh(f"road-markings-{offset}",markings,ROAD_MARKING_COLOR,on_ground=False)
+            if paint is not None:paint.setDepthOffset(4)
+            yield
+
+    def draw_surface_edges(self):
+        """Raggruppa bordure statiche; il limite per tile contiene preparazione e draw call."""
+        scene=getattr(self.view,"context_scene",self.view.scene)
+        for i,faces in enumerate(surface_edge_batches(scene,getattr(self.view,"street_layout",None))):
+            self.mesh(f"urban-edges-{i}",faces,URBAN_EDGE_COLOR)
             yield
 
     def draw_roof_equipment(self):
@@ -198,13 +254,14 @@ class UrbanDetails:
         for offset in range(0, len(buildings), 32):
             faces = []
             for building in buildings[offset:offset + 32]:
-                if building.id in getattr(self.view, "landmark_ids", ()):
+                if building.id in getattr(self.view, "landmark_ids", ()) or building.id in getattr(self.view,"prototype_ids",()):
                     continue
+                if not building_style(building).equipment:continue
                 for x, y in rooftop_positions(building):
                     base=getattr(self.view,"building_bases",{}).get(building.id,0)
                     faces.extend(box_faces(x, y, base+building.height + 0.06))
                     self.detail_count += 1
-            self.mesh(f"roof-equipment-{offset}", faces, (0.65, 0.68, 0.66, 1), "vent", 1.8,on_ground=False)
+            self.mesh(f"roof-equipment-{offset}", faces, (0.65, 0.68, 0.66, 1), "vent", 1.8,on_ground=False,parent=self.roof_root)
             yield
 
     def toggle(self):

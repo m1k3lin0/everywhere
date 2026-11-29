@@ -15,21 +15,29 @@ from game_engine.core.streets import StreetLayout
 from .relief import ReliefLighting
 from game_engine.core.road_levels import RoadLevels
 from game_engine.core.road_styles import road_style
+from game_engine.core.pedestrian import stair_faces
 from .structures import build_structures
 from .vegetation import build_vegetation
 from .railways import build_railways
 from .contours import build_contours
+from .pedestrian import texture_stairs
+from .infrastructure import build_furniture,build_barriers
+from game_engine.core.ground_palette import ground_colors,PAVEMENT_COLOR
+from game_engine.core.visual_theme import FOUNDATION_COLOR
 
 
 class SceneVisuals:
-    def __init__(self, render, scene, textures, *, landmark_renderer=None):
+    def __init__(self, render, scene, textures, *, landmark_renderer=None, context=None, lighting_terrain=None, profile_scene=None):
         """Prepara una radice grafica nascosta per costruire la prossima scena senza mostrare parti incomplete."""
         self.scene = scene
+        self.context_scene = context or scene
+        self.profile_scene = profile_scene or scene
         self.terrain=scene.terrain
-        self.relief=ReliefLighting(self.terrain) if self.terrain is not None else None
-        self.street_layout=StreetLayout(scene.buildings)
-        self.road_levels=RoadLevels(scene)
-        self.building_bases={b.id:building_base(b,self.terrain) for b in scene.buildings}
+        self.relief=ReliefLighting(lighting_terrain or self.terrain) if self.terrain is not None else None
+        self.street_layout=StreetLayout(self.context_scene.buildings)
+        self.road_levels=RoadLevels(self.profile_scene)
+        self.road_levels.terrain=self.terrain
+        self.building_bases={b.id:building_base(b,self.profile_scene.terrain) for b in scene.buildings}
         self.root = render.attachNewNode("streamed-world")
         self.root.hide()
         self.root.setLightOff()
@@ -46,35 +54,54 @@ class SceneVisuals:
         self.shadow_root.setDepthWrite(False)
         self.shadow_root.setTextureOff(100)
         self.urban = None
-        self.landmarks = landmark_renderer or PandaLandmarkRenderer()
+        from .landmarks import landmarks_for
+        self.landmarks = landmark_renderer or landmarks_for(textures)
         self.landmark_ids = set()
+        self.prototype_ids=set()
+        from .building_prefabs import prefabs_for
+        self.prefabs=prefabs_for(textures)
 
     def build_iter(self):
         """Costruisce i nodi grafici a piccoli gruppi e cede il controllo tra un gruppo e l'altro."""
-        ground=terrain_node(self.terrain,datum=0,lighting=self.relief.field.heights) if self.terrain is not None else create_ground_node(self.scene)
+        if self.terrain is not None:
+            import numpy as np
+            xx,yy=np.meshgrid(self.terrain.xs,self.terrain.ys)
+            colors=ground_colors(self.context_scene,self.relief.field.height_at(xx,yy))
+            ground=terrain_node(self.terrain,datum=0,colors=colors)
+        else:ground=create_ground_node(self.scene)
         self.ground_visual = self.root.attachNewNode(ground)
         self.ground_visual.setZ(-0.05)
-        if self.terrain is None:self.ground_visual.setColor(*GROUND_COLOR)
+        if self.terrain is None:self.ground_visual.setColor(*PAVEMENT_COLOR)
         build_contours(self.root,self.terrain,self.scene.bounds)
         yield
         roads_root = self.root.attachNewNode("roads")
         from game_engine.rendering.panda3d.textures import texture_mesh
-        road_batch=5 if self.terrain is not None else 20
-        for offset in range(0,len(self.scene.roads),road_batch):
-            groups={}
-            for road in self.scene.roads[offset:offset+road_batch]:
-                style=road_style(road)
-                faces=road_faces(road,None if road.bridge or road.tunnel else self.street_layout)
-                groups.setdefault(style,[]).extend(self.road_levels.faces(road,faces))
-            for style,faces in groups.items():
-                if not faces:continue
+        # Una superficie per materiale, senza sovrapposizioni a incroci/raccordi.
+        from .roads import ROAD_Z
+        for style,faces in self.street_layout.surface_batches(self.scene.roads,ROAD_Z):
+            if faces:
+                faces=drape_faces(faces,self.terrain)
                 visual=roads_root.attachNewNode(create_mesh("road-"+style.texture,faces))
-                visual.setColor(*style.color)
+                visual.setColor(*style.color);visual.setDepthOffset(2)
                 texture_mesh(visual,self.textures.get(style.texture),6)
                 if self.relief is not None:self.relief.apply(visual,style.color)
             yield
+        for road in self.scene.roads:
+            if not (road.bridge or road.tunnel or road.highway=='steps'):continue
+            style=road_style(road)
+            layout=None if road.bridge or road.tunnel else self.street_layout
+            faces=stair_faces(road,layout) if road.highway=='steps' else road_faces(road,layout)
+            faces=self.road_levels.faces(road,faces)
+            if faces:
+                visual=roads_root.attachNewNode(create_mesh("stairs-"+road.id if road.highway=='steps' else "special-road-"+road.id,faces))
+                visual.setColor(*style.color);visual.setDepthOffset(3)
+                if road.highway=='steps':texture_stairs(visual,road,self.textures.get("steps"))
+                else:texture_mesh(visual,self.textures.get(style.texture),6)
+                if self.relief is not None:self.relief.apply(visual,style.color)
+            yield
+        yield from build_barriers(self)
         yield from build_structures(self.root,self.road_levels)
-        yield from build_railways(self.root,self.scene,self.textures,self.relief)
+        yield from build_railways(self.root,self.scene,self.textures,self.relief,profile_scene=self.profile_scene)
 
         for building in self.scene.buildings:
             visual = self.buildings_root.attachNewNode(building.id)
@@ -85,9 +112,10 @@ class SceneVisuals:
                 visual.setColorScale(shade,shade,shade,1)
             if self.terrain is not None:
                 foundation=self.foundation_root.attachNewNode(foundation_node(building,self.terrain,base))
-                foundation.setColor(.62,.57,.50,1)
-            custom = False
-            if self.landmarks.supports(building):
+                foundation.setColor(*FOUNDATION_COLOR)
+            custom = self.prefabs.place(visual,building,0) is not None
+            if custom:self.prototype_ids.add(building.id)
+            if not custom and self.landmarks.supports(building):
                 try:
                     yield from self.landmarks.build_iter(visual, building)
                     self.landmark_ids.add(building.id)
@@ -123,11 +151,21 @@ class SceneVisuals:
 
         self.urban = UrbanDetails(self, self.textures, defer=True)
         yield from self.urban.build_iter()
-        yield from build_vegetation(self.root,self.scene)
+        yield from build_vegetation(self.root,self.scene,textures=self.textures)
+        yield from build_furniture(self)
         # Materiali statici condivisi vengono uniti per ridurre le draw call.
-        for group in (self.buildings_root,self.foundation_root,self.shadow_root,self.outline_root,roads_root,self.urban.root):
+        for group in (self.buildings_root,self.foundation_root,self.shadow_root,self.outline_root,roads_root,self.urban.surfaces_root,self.urban.street_root,self.urban.roof_root):
             group.flattenStrong()
             yield
+
+    def set_detail_level(self,level):
+        """LOD statico reversibile: preserva superfici, acqua e geometria principale."""
+        if self.urban is not None:
+            for node,visible in ((self.urban.roof_root,level==0),(self.urban.street_root,level==0)):
+                node.show() if visible else node.hide()
+        for pattern,visible in (('**/street-furniture',level==0),('**/physical-barriers',level==0),('**/vegetation',level<2),
+                                ('**/shadows',level<2),('**/roof-lines',level<2),('**/foundations',level<2)):
+            for node in self.root.findAllMatches(pattern):node.show() if visible else node.hide()
 
     def close(self):
         """Rilascia le risorse possedute dal componente e annulla eventuali lavori attivi."""

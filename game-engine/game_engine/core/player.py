@@ -100,20 +100,25 @@ def can_stand(scene, x, y, radius):
            for a, b in coverage_edges(rectangles, scene.playable_polygons)):
         return False
 
+    from .barriers import network_for_scene
+    network=network_for_scene(scene)
+    if network is not None and not network.free((x,y),(x,y),radius):return False
+
     return not any(
         touches_building(x, y, radius, building)
         for building in scene.buildings
     )
 
 
-def spawn_player(scene):
+def spawn_player(scene,*,validator=None):
     """Trova una posizione libera vicina al centro della scena oppure segnala che non esiste."""
     radius = 0.5
+    valid=validator or (lambda x,y,r:can_stand(scene,x,y,r))
     left, bottom, right, top = scene.bounds
     center_x = (left + right) / 2
     center_y = (bottom + top) / 2
 
-    if can_stand(scene, center_x, center_y, radius):
+    if valid(center_x, center_y, radius):
         return Player(center_x, center_y, radius)
 
     # Cerchiamo sulla mappa con una griglia di cinque metri,
@@ -137,7 +142,7 @@ def spawn_player(scene):
     )
 
     for x, y in candidates:
-        if can_stand(scene, x, y, radius):
+        if valid(x, y, radius):
             return Player(x, y, radius)
 
     raise RuntimeError(

@@ -52,6 +52,22 @@ class DatasetProvider:
             self.cache_stats = self.cache.put(tuple(tile), chunk)
         return {"chunk": chunk, "cache": self.cache_stats}
 
+    def fetch_many(self,tiles,protected=()):
+        """Legge fino a otto vicini pronti dopo il primo, senza avviare altri settori freddi."""
+        tiles=tuple(tiles)
+        if not tiles:return []
+        first=tiles[0];results=[self.fetch(first,protected)]
+        for tile in tiles[1:8]:
+            chunk=self.seed(tile)
+            if chunk is not None:results.append({'chunk':chunk,'cache':self.cache_stats});continue
+            # Dopo la prima conversione, le altre tile del medesimo settore
+            # sono semplici query SQLite. Non estendere il batch a un altro PBF freddo.
+            same_sector=tile[0]==first[0] and tile[1]>>4==first[1]>>4 and tile[2]>>4==first[2]>>4
+            if not hasattr(self.dataset,'source') or same_sector:
+                try:results.append(self.fetch(tile,protected))
+                except (OSError,ValueError,RuntimeError):continue
+        return results
+
     def close(self):
         """Rilascia le risorse possedute dal componente e annulla eventuali lavori attivi."""
         self.closed = True

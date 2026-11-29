@@ -47,6 +47,9 @@ class TopDownCamera:
             y = round(y / step) * step
 
         altitude = self.width / (2 * self.half_fov_tangent)
+        # Un near plane proporzionato alla quota conserva precisione fra asfalto,
+        # marciapiedi e segnaletica separati di pochi centimetri.
+        self.lens.setNearFar(max(1,altitude*.05),max(5000,(altitude+abs(ground_height)+1500)*2))
         if surface_height is not None:altitude=max(altitude,surface_height-ground_height+50)
         tilt=25 if self.relief_view else 0
         self.camera.setPos(x,y-altitude*tan(radians(tilt)),altitude+ground_height)

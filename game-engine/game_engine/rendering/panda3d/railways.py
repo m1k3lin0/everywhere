@@ -19,11 +19,11 @@ def apply_track_texture(visual,track,texture):
     visual.setTexture(texture,1)
 
 
-def build_railways(parent,scene,textures,relief=None):
+def build_railways(parent,scene,textures,relief=None,*,profile_scene=None):
     """Unisce i nodi statici a fine costruzione; nessun treno o simulatore ferroviario aggiunto."""
     root=parent.attachNewNode("railways")
     if not scene.railways:return
-    layout=RailwayLayout(scene)
+    layout=RailwayLayout(scene,profile_scene=profile_scene)
     for track in scene.railways:
         bed=layout.bed(track)
         if bed:

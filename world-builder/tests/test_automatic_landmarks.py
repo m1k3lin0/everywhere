@@ -59,13 +59,14 @@ class AutomaticRecognitionTests(unittest.TestCase):
         self.assertIsNone(self.catalog.resolve({"name":"Famous monument","wikidata":"Q999999999"}))
         self.assertIsNone(self.catalog.resolve({"type":"yes","historic":"monument"}))
 
-    def test_explicit_parts_override_even_a_known_catalog_preset(self):
+    def test_known_identity_uses_signature_model_and_preserves_explicit_parts_and_height(self):
         parent=box_entry("known",0,0,30,10,20)
         parent.update(wikidata="Q10285",name="Colosseo")
         part=box_entry("part",0,0,30,10,40,0,**{"building:part":"yes","roof:shape":"dome","roof:height":"10"})
         decorated=decorate_document(scene_document([parent],[part]),LandmarkCatalog())
         b=decorated["chunks"][0]["layers"]["buildings"][0]
-        self.assertEqual(b["render"]["landmark"]["model"],"osm_building")
+        self.assertEqual(b["render"]["landmark"]["model"],"amphitheatre")
+        self.assertTrue(b["parts"])
         self.assertEqual(b["height"],40)
 
     def test_part_assignment_deduplication_and_partial_outline_completion(self):

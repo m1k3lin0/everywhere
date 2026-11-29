@@ -1,7 +1,9 @@
 """Collisioni continue del cerchio del giocatore contro edifici e limiti caricati."""
 
 from game_engine.core.player import distance_to_segment, touches_building
-from shapely.geometry import LineString
+from shapely.geometry import LineString,Point
+from .barriers import network_for_scene
+from .movement import SlidingMovement
 from world_builder.coverage import coverage_edges, inside_coverage
 
 
@@ -28,11 +30,12 @@ def segment_distance(a, b, c, d):
     )
 
 
-class CollisionWorld:
+class CollisionWorld(SlidingMovement):
     def __init__(self, scene):
         """Precalcola bordi degli edifici e limiti caricati per i controlli del movimento."""
         self.bounds = scene.bounds
         self.active_profile=None
+        self.barriers=network_for_scene(scene)
         self.rectangles = scene.loaded_bounds or (scene.bounds,)
         self.playable_polygons = scene.playable_polygons
         self.coverage_edges = coverage_edges(self.rectangles, self.playable_polygons)
@@ -80,7 +83,9 @@ class CollisionWorld:
 
         profile=self.active_profile
         if profile is not None and not profile.allows(start,end):return False
-        if profile is not None and profile.road.tunnel and profile.corridor.covers(LineString((start,end))):
+        layer=profile.road.layer if profile is not None else 0
+        if self.barriers is not None and not self.barriers.free(start,end,radius,layer):return False
+        if profile is not None and profile.road.tunnel and profile.corridor.covers(Point(start) if start==end else LineString((start,end))):
             return True
         for building, bounds, edges in self.obstacles:
             bx1, by1, bx2, by2 = bounds
@@ -110,46 +115,3 @@ class CollisionWorld:
 
         return True
 
-    def move_axis(self, player, dx, dy):
-        """Cerca il massimo tratto libero lungo un asse quando il movimento completo e bloccato."""
-        if dx == 0 and dy == 0:
-            return
-
-        start = (player.x, player.y)
-        end = (player.x + dx, player.y + dy)
-
-        if self.path_is_free(start, end, player.radius):
-            player.x, player.y = end
-            return
-
-        # Cerchiamo quanto possiamo avanzare prima del muro.
-        low, high = 0.0, 1.0
-
-        for _ in range(12):
-            fraction = (low + high) / 2
-            candidate = (
-                start[0] + dx * fraction,
-                start[1] + dy * fraction,
-            )
-
-            if self.path_is_free(start, candidate, player.radius):
-                low = fraction
-            else:
-                high = fraction
-
-        player.x = start[0] + dx * low
-        player.y = start[1] + dy * low
-
-    def move(self, player, dx, dy):
-        """Applica il movimento consentito e lo scorrimento lungo gli ostacoli senza attraversarli."""
-        start = (player.x, player.y)
-        end = (player.x + dx, player.y + dy)
-
-        if self.path_is_free(start, end, player.radius):
-            player.x, player.y = end
-            return
-
-        # Scorrimento semplice lungo gli assi quando
-        # il movimento diagonale incontra un ostacolo.
-        self.move_axis(player, dx, 0)
-        self.move_axis(player, 0, dy)

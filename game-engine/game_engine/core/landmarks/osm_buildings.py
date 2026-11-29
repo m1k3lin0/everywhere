@@ -1,6 +1,7 @@
 """Volumi e coperture da Simple 3D Buildings, senza identita note o motore grafico."""
 
 from dataclasses import replace
+from game_engine.core.visual_theme import WALL_LIGHT,FLAT_ROOF_COLOR,TILE_ROOF_COLORS
 from math import cos,sin,tau,pi,radians,sqrt,tan,isfinite
 from .mesh import Mesh,FootprintFrame,footprint_roof
 from world_builder.models import BuildingPart
@@ -204,7 +205,7 @@ def build_osm_building(building):
         roof_height=part.roof_height if shape!="flat" else 0
         base=max(part.min_height,part.height-roof_height)
         roof_only=tags.get("building:part")=="roof"
-        color=osm_color(tags.get("building:colour",tags.get("building:color")),(.72,.68,.58,1))
+        color=osm_color(tags.get("building:colour",tags.get("building:color")),WALL_LIGHT)
         walls=Mesh(part.id+"-osm-walls",color)
         if not roof_only:
             for ring in (part.outer,*part.holes):
@@ -212,7 +213,7 @@ def build_osm_building(building):
         if walls.faces:
             yield walls.finish()
         roof_color=osm_color(tags.get("roof:colour",tags.get("roof:color")),
-                             (.50,.52,.48,1) if shape=="flat" else (.61,.42,.29,1))
+                             FLAT_ROOF_COLOR if shape=="flat" else TILE_ROOF_COLORS[0])
         roof=Mesh(part.id+"-osm-roof-"+shape,roof_color)
         polygon=Polygon(part.outer,part.holes)
         frame=roof_frame(part) if roof_height>0 else None

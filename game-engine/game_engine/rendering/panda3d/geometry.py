@@ -2,9 +2,7 @@
 from panda3d.core import (Geom, GeomNode, GeomTriangles, GeomPoints, GeomVertexData,
                          GeomVertexFormat, GeomVertexWriter)
 from world_builder.models import Building
-ROOF_COLOR = (0.76, 0.70, 0.61, 1)
-WALL_LIGHT = (0.62, 0.57, 0.50, 1)
-WALL_DARK = (0.46, 0.42, 0.37, 1)
+from game_engine.core.visual_theme import ROOF_COLOR,WALL_LIGHT,WALL_DARK
 
 
 def clean_ring(ring):
@@ -65,7 +63,7 @@ def create_walls(building):
             height = building.height
 
             mostly_horizontal = abs(x2 - x1) >= abs(y2 - y1)
-            color = WALL_LIGHT if mostly_horizontal else WALL_DARK
+            color = (1,1,1,1) if mostly_horizontal else (.78,.80,.82,1)
 
             # Quattro vertici per ogni parete.
             corners = (

@@ -112,6 +112,39 @@ class Surface:
 
 
 @dataclass(frozen=True)
+class StreetObject:
+    """Arredo puntuale reale; orientamento opzionale come espresso da OSM."""
+    id: str
+    point: Point
+    kind: str
+    height: float = 5.5
+    direction: str | None = None
+    layer: int = 0
+
+
+@dataclass(frozen=True)
+class Barrier:
+    """Linea fisica OSM oppure guardrail stilizzato esplicitamente marcato come inferito."""
+    id: str
+    points: Ring
+    kind: str = "wall"
+    height: float = 2.
+    layer: int = 0
+    inferred: bool = False
+    source_road: str = ""
+
+
+@dataclass(frozen=True)
+class Opening:
+    """Varco pedonale esplicito, con larghezza stimata quando non mappata."""
+    id: str
+    point: Point
+    width: float = 2.5
+    layer: int = 0
+    passable: bool = True
+
+
+@dataclass(frozen=True)
 class WorldScene:
     """Snapshot immutabile: geometrie e copertura nel medesimo riferimento locale."""
     reference_tile: tuple[int, int, int]
@@ -126,6 +159,12 @@ class WorldScene:
     playable_polygons: tuple[Surface, ...] = ()
     terrain: object | None = None  # TerrainPatch neutrale, opzionale; la fisica resta in XY.
     railways: tuple[Railway,...] = ()
+    street_objects: tuple[StreetObject,...] = ()
+    barriers: tuple[Barrier,...] = ()
+    openings: tuple[Opening,...] = ()
+    barrier_runs: tuple[Barrier,...] = ()  # Linee preparate con varchi, condivise da grafica e fisica.
+    barrier_network: object | None = None
+    visual_chunks: tuple = ()  # Piani grafici opzionali, senza oggetti del backend.
 
 
 def road_layer(entry):
@@ -145,9 +184,9 @@ def load_scene(path: Path) -> WorldScene:
     return scene_from_document(document)
 
 
-def scene_from_document(document, *, catalog=None) -> WorldScene:
+def scene_from_document(document, *, catalog=None,decorated=False) -> WorldScene:
     """Adattatore comune per file e risposte del provider di chunk."""
-    chunks = decorate_document(document,catalog)["chunks"]
+    chunks = (document if decorated else decorate_document(document,catalog))["chunks"]
 
     if not chunks:
         raise ValueError("La scena non contiene chunk.")
@@ -245,6 +284,23 @@ def scene_from_document(document, *, catalog=None) -> WorldScene:
                     ),
                 )
 
+    street_objects={}
+    barriers={}
+    openings={}
+    for chunk in chunks:
+        layers=chunk["layers"]
+        for entry in layers.get("street_objects",()):
+            street_objects.setdefault(entry["id"],StreetObject(entry["id"],tuple(entry["point"]),entry["kind"],
+                float(entry.get("height") or 5.5),entry.get("direction"),road_layer(entry)))
+        for entry in layers.get("barriers",()):
+            points=read_ring(entry.get("points",()))
+            if len(set(points))>=2:
+                barriers.setdefault(entry["id"],Barrier(entry["id"],points,entry.get("kind","wall"),
+                    float(entry.get("height") or 2),road_layer(entry)))
+        for entry in layers.get("openings",()):
+            openings.setdefault(entry["id"],Opening(entry["id"],tuple(entry["point"]),
+                float(entry.get("width") or 2.5),road_layer(entry),bool(entry.get("passable",True))))
+
     bounds = (
         min(chunk["bounds_m"][0] for chunk in chunks),
         min(chunk["bounds_m"][1] for chunk in chunks),
@@ -263,6 +319,7 @@ def scene_from_document(document, *, catalog=None) -> WorldScene:
         roads=tuple(roads_by_id.values()),
         railways=tuple(railways_by_id.values()),
         surfaces=tuple(surfaces_by_id.values()),
+        street_objects=tuple(street_objects.values()),barriers=tuple(barriers.values()),openings=tuple(openings.values()),
         loaded_bounds=tuple(tuple(c["bounds_m"]) for c in chunks),
         tiles=tuple(tuple(c["tile"]) for c in chunks if "tile" in c),
         playable_polygons=tuple(

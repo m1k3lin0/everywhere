@@ -108,6 +108,13 @@ class FeatureWriter:
         layers = parse_chunk({"elements": [raw]}, bounds)
         for layer, features in layers.items():
             for feature in features:
+                if layer=="coastlines":
+                    # Le ways condividono nodi E7: non arrotondare separatamente
+                    # gli estremi in riferimenti metrici diversi, altrimenti si aprono buchi.
+                    from .coast import GeographicCoordinates
+                    paths=[[(p["lon"],p["lat"]) for p in geometry]]
+                    self.store(layer,feature,"line",paths,GeographicCoordinates())
+                    continue
                 if lines_only and "outer" in feature:
                     continue
                 if prefix:
@@ -221,14 +228,16 @@ def build_dataset(source, coverage_path, output, *, name, zoom=16, simplify=0.15
                 try:
                     if obj.is_node():
                         if tags.get("place") != "square" and not (
-                            keep_landmark(tags)
+                            keep_landmark(tags) or tags.get("amenity")=="bench" or tags.get("highway")=="street_lamp"
+                            or tags.get("barrier") in ("entrance","gate","lift_gate","swing_gate","kissing_gate","cycle_barrier")
                         ):
                             continue
                         if obj.location.valid():
                             writer.add_raw({"type": "node", "id": obj.id, "tags": tags,
                                             "lat": obj.lat, "lon": obj.lon})
                     elif obj.is_way():
-                        line_needed = ("highway" in tags or "railway" in tags or "waterway" in tags)
+                        line_needed = ("highway" in tags or "railway" in tags or "waterway" in tags
+                                       or "barrier" in tags or tags.get("natural") in ("cliff","coastline") or tags.get("man_made")=="embankment")
                         if not line_needed and (obj.is_closed() or not is_landmark(tags)):
                             continue  # I poligoni vengono elaborati una sola volta come Area.
                         if any(not n.location.valid() for n in obj.nodes):
@@ -257,8 +266,11 @@ def build_dataset(source, coverage_path, output, *, name, zoom=16, simplify=0.15
                 processor.with_locations(None)
             del processor
             gc.collect()
+        from .coast import write_coastal_water
+        sea_regions=write_coastal_water(writer,coverage)
         counts = {LAYERS[layer]: count for layer, count in connection.execute("SELECT layer,count(*) FROM features GROUP BY layer")}
         metadata = {
+            "sea_regions":sea_regions,
             "format": FORMAT_VERSION, "feature_schema":FEATURE_SCHEMA, "complete": True, "id": uuid4().hex,
             "name": name, "zoom": zoom, "created_utc": datetime.now(timezone.utc).isoformat(),
             "source": source.name, "source_bytes": source.stat().st_size,

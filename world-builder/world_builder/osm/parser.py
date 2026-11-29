@@ -197,7 +197,7 @@ def parse_chunk(raw, bounds):
     """Classifica gli elementi OSM in edifici, strade, superfici e POI con altezze e geometrie locali."""
     proj = Projector(*bounds)
     out = {k: [] for k in ("buildings", "roads", "railways", "squares",
-                           "water", "waterways", "green", "landmarks", "building_parts")}
+                           "water", "waterways", "green", "landmarks", "building_parts", "street_objects", "barriers", "openings", "coastlines")}
 
     def poly_entry(eid, idx, ring, holes, extra):
         """Crea una feature poligonale uniforme, preservando anello esterno e cortili."""
@@ -220,6 +220,28 @@ def parse_chunk(raw, bounds):
             if polys is None:
                 polys = polygons_from_element(el, proj)
             return polys
+
+        # Arredi e varchi sono punti OSM reali. Si ignorano gli oggetti interni.
+        if el["type"]=="node" and tags.get("indoor")!="yes":
+            point=proj(el["lat"],el["lon"])
+            if tags.get("amenity")=="bench" or tags.get("highway")=="street_lamp":
+                kind="bench" if tags.get("amenity")=="bench" else "street_lamp"
+                out["street_objects"].append({"id":eid,"point":point,"kind":kind,
+                    "height":min(12,parse_meters(tags.get("height")) or (5.5 if kind=="street_lamp" else .9)),
+                    "direction":tags.get("direction"),"layer":tags.get("layer")})
+            if tags.get("barrier") in ("entrance","gate","lift_gate","swing_gate","kissing_gate","cycle_barrier"):
+                out["openings"].append({"id":eid,"point":point,"layer":tags.get("layer"),
+                    "width":min(20,parse_meters(tags.get("width")) or 2.5),
+                    "passable":tags.get("foot",tags.get("access")) not in ("no","private") and tags.get("locked")!="yes"})
+        if el["type"]=="way":
+            kind=tags.get("barrier")
+            if kind not in ("guard_rail","wall","retaining_wall","fence","city_wall"):
+                kind="cliff" if tags.get("natural")=="cliff" else "embankment" if tags.get("man_made")=="embankment" else None
+            if kind:
+                pts=way_points(el.get("geometry"),proj)
+                if len({tuple(p) for p in pts})>=2:
+                    out["barriers"].append({"id":eid,"points":pts,"kind":kind,"layer":tags.get("layer"),
+                        "height":min(20,parse_meters(tags.get("height")) or (.85 if kind=="guard_rail" else 1.2 if kind=="fence" else 2.))})
 
         # --- edifici ---
         is_part = tags.get("building:part") not in (None,"no")
@@ -273,6 +295,11 @@ def parse_chunk(raw, bounds):
                                         "bridge":flag(tags,"bridge"),"tunnel":flag(tags,"tunnel"),
                                         "tunnel_kind":tags.get("tunnel"),"layer":tags.get("layer"),
                                         "gauge":tags.get("gauge"),"service":tags.get("service"),"points":pts})
+
+        if tags.get("natural")=="coastline" and el["type"]=="way":
+            points=way_points(el.get("geometry"),proj)
+            if len({tuple(p) for p in points})>=2:
+                out["coastlines"].append({"id":eid,"points":points})
 
         # --- acqua ---
         if tags.get("natural") == "water" or tags.get("waterway") == "riverbank":

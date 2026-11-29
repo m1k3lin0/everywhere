@@ -157,9 +157,12 @@ def build_small_monument(building):
         for a,b in zip(ring,(*ring[1:],ring[0])):
             shape.triangle((*a,h*.84),(*b,h*.84),(x,y,h))
     else:
-        shape.prism(circle(x,y,r*.4,12),h*.12,h*.35)
-        shape.prism(circle(x,y,r*.18,12),h*.35,h*.80)
-        dome(shape,x,y,r*.24,h*.80,h*.20)
+        from .mesh import beam
+        shape.prism(circle(x,y,r*.4,8),h*.12,h*.32)
+        for side in (-1,1):beam(shape,(x+side*r*.12,y,h*.32),(x+side*r*.10,y,h*.56),r*.16)
+        shape.prism(((x-r*.22,y-r*.14),(x+r*.22,y-r*.14),(x+r*.22,y+r*.14),(x-r*.22,y+r*.14)),h*.52,h*.80)
+        shape.prism(((x-r*.16,y-r*.16),(x+r*.16,y-r*.16),(x+r*.16,y+r*.16),(x-r*.16,y+r*.16)),h*.80,h)
+        for side in (-1,1):beam(shape,(x+side*r*.2,y,h*.74),(x+side*r*.4,y,h*.55),r*.12)
     yield shape.finish()
 
 

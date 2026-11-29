@@ -108,6 +108,21 @@ class StreamingTests(unittest.TestCase):
         finally:
             stream.close()
 
+    def test_batched_neighbors_are_loaded_without_serial_quarter_second_pauses(self):
+        class BatchProvider(FakeProvider):
+            def fetch_many(self,tiles,protected):
+                self.calls.append(tuple(tiles[:8]))
+                return [{'chunk':empty_chunk(t)} for t in tiles[:8]]
+        provider=BatchProvider();stream=WorldStream(41.8992,12.4731,StreamSettings(),provider)
+        try:
+            deadline=time.monotonic()+2
+            while len(stream.sources)<9 and time.monotonic()<deadline:
+                stream.update(41.8992,12.4731);time.sleep(.002)
+            self.assertEqual(len(stream.sources),9)
+            self.assertEqual(len(provider.calls),2)
+            self.assertEqual(provider.calls[0][0],stream.center)
+        finally:stream.close()
+
     def test_failure_is_delayed_before_retry(self):
         provider = FakeProvider(fail=True)
         stream = WorldStream(41.8992, 12.4731, StreamSettings(), provider)
@@ -168,6 +183,26 @@ class StreamingTests(unittest.TestCase):
         snapshot = compose_snapshot((chunk,), GeoFrame.for_tile(tile))
         self.assertEqual(chunk["buildings"][0]["outer"], ring)
         self.assertIsNot(snapshot.buildings[0].outer, ring)
+
+
+class CompleteNeighborhoodTests(unittest.TestCase):
+    def test_preload_waits_for_all_twenty_five_tiles_and_builds_one_snapshot(self):
+        provider=FakeProvider();calls=[]
+        def builder(sources,frame):
+            calls.append(len(sources));return frame,compose_snapshot(sources,frame)
+        settings=StreamSettings(radius=2,max_memory_chunks=64,complete_neighborhood=True)
+        stream=WorldStream(41.7,15.7,settings,provider,snapshot_builder=builder)
+        try:
+            deadline=time.monotonic()+5;snapshot=None
+            while time.monotonic()<deadline:
+                stream.next_schedule_check=0;stream.next_prepare_check=0
+                stream.update(41.7,15.7)
+                snapshot=stream.take_snapshot()
+                if snapshot is not None:break
+                time.sleep(.002)
+            self.assertIsNotNone(snapshot);self.assertEqual(len(snapshot[1].tiles),25)
+            self.assertEqual(calls,[25])
+        finally:stream.close()
 
 
 class CoverageTests(unittest.TestCase):

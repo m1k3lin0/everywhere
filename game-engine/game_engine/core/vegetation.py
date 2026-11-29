@@ -62,6 +62,8 @@ def vegetation(scene,limit=650):
                 lon=(column+.25+(seed%1000)/2000)*dx
                 latitude=lat+(((seed>>10)%1000)/1000-.5)*dy*.45
                 x,y=frame.project(latitude,lon)
+                # Intervallo semiaperto: un centro sul bordo appartiene a una sola tile.
+                if not (scene.bounds[0]<=x<scene.bounds[2] and scene.bounds[1]<=y<scene.bounds[3]):continue
                 point=Point(x,y)
                 if not area.covers(point) or len(tree.query(point,predicate="intersects")):continue
                 z=float(scene.terrain.height_at(x,y)) if scene.terrain is not None else 0

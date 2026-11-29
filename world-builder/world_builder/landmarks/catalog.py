@@ -78,15 +78,12 @@ class LandmarkCatalog:
     def resolve(self, feature):
         """Sceglie un modello dedicato o un archetipo, senza inventare l'identita di un luogo."""
         from .inference import infer_style
-        automatic = infer_style(feature)
-        if feature.get("parts") and automatic:
-            return LandmarkAppearance("auto."+automatic.model,automatic.model,automatic.parameters,
-                                      "osm_tags",automatic.evidence,automatic.confidence)
         entry = self.identify(feature)
         if entry:
             source = "wikidata" if feature.get("wikidata") else "name"
             return LandmarkAppearance(entry["key"], entry["model"],
                                       tuple(sorted(entry.get("parameters", {}).items())), source)
+        automatic=infer_style(feature)
         if automatic:
             source = "geometry" if automatic.confidence == "heuristic" else "osm_tags"
             return LandmarkAppearance("auto."+automatic.model,automatic.model,automatic.parameters,

@@ -12,7 +12,7 @@ from data_store.codec import decode_paths, in_polygon
 from world_builder.geo import GeoFrame, tile_at, tile_bounds
 
 FORMAT_VERSION = 1
-LAYERS = ("buildings", "roads", "railways", "squares", "water", "waterways", "green", "landmarks", "building_parts")
+LAYERS = ("buildings", "roads", "railways", "squares", "water", "waterways", "green", "landmarks", "building_parts", "street_objects", "barriers", "openings", "coastlines")
 
 
 class Dataset:

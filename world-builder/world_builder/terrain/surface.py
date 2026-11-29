@@ -118,14 +118,19 @@ def contour_segments(patch,interval=25,max_segments=12000):
                         if count>=max_segments:return
 
 
-def relief_colors(patch,shaded=True,shade=None):
+def relief_colors(patch,shaded=True,shade=None,*,palette=None):
     """Combina una tinta altimetrica continua e luce da nord-ovest, senza ombre nere."""
     h=patch.heights
     # La vecchia scala si saturava a 1400 m, rendendo indistinguibili molti
     # versanti alpini. Questa progressione rimane continua anche sopra i 3000 m.
     stops=np.array((0,600,1400,2400,3400,4800))
-    palette=np.array(((.35,.52,.29),(.48,.58,.33),(.65,.65,.45),
-                      (.73,.69,.56),(.80,.79,.73),(.91,.91,.88)))
+    # Il client puo sostituire la scala cromatica senza introdurre dipendenze
+    # dal motore o cambiare la palette delle anteprime del builder.
+    palette=np.asarray(palette if palette is not None else
+                       ((.35,.52,.29),(.48,.58,.33),(.65,.65,.45),
+                        (.73,.69,.56),(.80,.79,.73),(.91,.91,.88)),dtype=float)
+    if palette.shape!=(len(stops),3) or not np.isfinite(palette).all():
+        raise ValueError("La palette terreno deve contenere sei tinte RGB finite")
     colors=np.stack([np.interp(h,stops,palette[:,i]) for i in range(3)],axis=-1)
     if shaded:
         colors*=(relief_shade(patch) if shade is None else shade)[...,None]

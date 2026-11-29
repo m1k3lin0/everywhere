@@ -42,7 +42,7 @@ class RoadProfile:
         return self.corridor.covers(Point(x,y))
     def allows(self,start,end):
         """Evita cadute laterali dai cavalcavia; agli imbocchi si torna alla normale liberta XY."""
-        return self.corridor.covers(LineString((start,end))) or self.near_end(*end,margin=1)
+        return self.corridor.covers(Point(start) if start==end else LineString((start,end))) or self.near_end(*end,margin=1)
 
 class RoadLevels:
     """Un piccolo indice dei soli tratti speciali, senza simulazione fisica tridimensionale."""

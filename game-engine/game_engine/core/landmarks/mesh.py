@@ -4,9 +4,7 @@ from dataclasses import dataclass
 from math import atan2, cos, sin, hypot, tau, sqrt
 from bisect import bisect_right
 
-STONE = (.76, .68, .54, 1)
-PALE = (.86, .83, .72, 1)
-DARK = (.27, .24, .19, 1)
+from game_engine.core.visual_theme import LANDMARK_STONE as STONE,LANDMARK_PALE as PALE,LANDMARK_DARK as DARK
 
 
 @dataclass(frozen=True)

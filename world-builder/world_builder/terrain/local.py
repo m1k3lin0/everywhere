@@ -34,18 +34,30 @@ def attach_terrain(scene,*,source=None,cache=None):
         xs,ys=zip(*road.points)
         left,bottom=min(left,min(xs)),min(bottom,min(ys))
         right,top=max(right,max(xs)),max(top,max(ys))
-    margin=max((b.height*.7 for b in scene.buildings),default=0)+90
-    width=max(right-left,top-bottom)+2*margin
-    lat,lon=frame.geographic((left+right)/2,(bottom+top)/2)
-    # Le gallerie lunghe richiedono anche i due imbocchi: resta entro una
-    # griglia di circa 400 campioni per lato senza aumentare senza limite la RAM.
-    patch=load_patch(lat,lon,width,max(30,width/400),source=source,cache=cache)
-    # Il centro dell'area puo cadere in una tile diversa dal riferimento OSM.
-    # Si cambiano solo le coordinate della griglia, mai le quote assolute.
-    xs=((patch.frame.lon+patch.xs/patch.frame.kx-frame.lon+180)%360-180)*frame.kx
-    ys=(patch.frame.lat+patch.ys/patch.frame.ky-frame.lat)*frame.ky
-    terrain=TerrainPatch(frame,np.asarray(xs),np.asarray(ys),patch.heights,patch.attribution)
+    # La griglia resta ancorata al riferimento, non al centro della finestra:
+    # aggiungere una tile conserva vertici, quote e diagonali del suolo esistente.
+    margin=max(1000,max((b.height*.7 for b in scene.buildings),default=0)+90)
+    spacing=30
+    while (max(right-left,top-bottom)+2*margin)/spacing>400:spacing*=2
+    xs=np.arange(np.floor((left-margin)/spacing),np.ceil((right+margin)/spacing)+1)*spacing
+    ys=np.arange(np.floor((bottom-margin)/spacing),np.ceil((top+margin)/spacing)+1)*spacing
+    source=source or open_elevation()
+    cache=cache or TerrainCache()
+    files=sorted(p for p in source.folder.glob("*.hgt*") if p.name.endswith((".hgt",".hgt.gz")))
+    allowed=getattr(source,"allowed_tiles",None)
+    key=cache.key({"recipe":"scene-grid-v1","reference":scene.reference_tile,
+                   "bounds":[float(xs[0]),float(ys[0]),float(xs[-1]),float(ys[-1])],"spacing":spacing,
+                   "sources":[(str(p.resolve()),p.stat().st_size,p.stat().st_mtime_ns) for p in files],
+                   "allowed_tiles":sorted(allowed) if allowed is not None else None})
+    arrays=cache.load(key)
+    if arrays is None:
+        xx,yy=np.meshgrid(xs,ys)
+        heights=np.asarray(source.sample(frame.lat+yy/frame.ky,(frame.lon+xx/frame.kx+180)%360-180),dtype=np.float32)
+        cache.save(key,xs=xs,ys=ys,heights=heights)
+    else:xs,ys,heights=(arrays[k] for k in ("xs","ys","heights"))
+    terrain=TerrainPatch(frame,xs,ys,heights,source.attribution)
     return replace(scene,terrain=terrain)
+
 
 
 def load_patch(lat,lon,width=8000,spacing=60,*,source=None,cache=None):

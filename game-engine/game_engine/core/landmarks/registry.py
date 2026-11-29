@@ -5,6 +5,7 @@ from .architecture import (build_church, build_mosque, build_castle, build_panth
                            build_pyramid, build_ruins, build_small_monument, build_arch)
 from .towers import build_arcaded_tower, build_lattice_tower, build_tower
 from .osm_buildings import build_osm_building
+from .navona import build_four_rivers
 
 
 class LandmarkMeshLibrary:
@@ -12,7 +13,7 @@ class LandmarkMeshLibrary:
 
     def __init__(self):
         """Registra gli archetipi disponibili; le identita specifiche rimangono nel catalogo."""
-        self.builders = {"amphitheatre": build_amphitheatre, "church": build_church,
+        self.builders = {"four_rivers":build_four_rivers,"amphitheatre": build_amphitheatre, "church": build_church,
                          "mosque": build_mosque, "castle": build_castle, "pantheon": build_pantheon,
                          "pyramid": build_pyramid, "ruins": build_ruins,
                          "arcaded_tower": build_arcaded_tower, "lattice_tower": build_lattice_tower,

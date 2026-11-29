@@ -7,7 +7,7 @@ from world_builder.geo import GeoFrame
 from world_builder.landmarks.resolver import decorate_document
 
 
-LAYERS = ("buildings", "roads", "railways", "squares", "water", "waterways", "green", "landmarks", "building_parts")
+LAYERS = ("buildings", "roads", "railways", "squares", "water", "waterways", "green", "landmarks", "building_parts", "street_objects", "barriers", "openings")
 
 
 def compose_document(sources, frame, *, catalog=None):
@@ -24,7 +24,15 @@ def compose_document(sources, frame, *, catalog=None):
             return frame.project(origin["lat"] + local[1] / projection["ky"],
                                  origin["lon"] + local[0] / projection["kx"])
 
-        layers = {name: deepcopy(source.get(name, [])) for name in LAYERS}
+        # Le coordinate vengono comunque ricreate dalla proiezione. Copiare
+        # ricorsivamente le vecchie geometrie prima di sostituirle era inutile.
+        geometry_keys={'outer','holes','point','points'}
+        layers={name:[{k:deepcopy(v) for k,v in feature.items() if k not in geometry_keys}
+                      for feature in source.get(name,[])] for name in LAYERS}
+        for name in LAYERS:
+            for feature,original in zip(layers[name],source.get(name,[])):
+                for key in geometry_keys:
+                    if key in original:feature[key]=original[key]
         for features in layers.values():
             for feature in features:
                 for key in ("outer", "points"):
@@ -51,10 +59,10 @@ def compose_document(sources, frame, *, catalog=None):
         "chunks": chunks, "reference_tile": frame.tile,
         "origin": {"lat": frame.lat, "lon": frame.lon},
         "axes": {"x": "east", "y": "north"},
-        "attribution": "© OpenStreetMap contributors, ODbL",
-    },catalog)
+        "attribution": "Â© OpenStreetMap contributors, ODbL",
+    },catalog,copy_document=False)
 
 
 def compose_snapshot(sources, frame, *, catalog=None):
     """Compone una scena immutabile nel riferimento del giocatore."""
-    return scene_from_document(compose_document(sources, frame,catalog=catalog),catalog=catalog)
+    return scene_from_document(compose_document(sources, frame,catalog=catalog),catalog=catalog,decorated=True)

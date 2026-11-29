@@ -24,9 +24,11 @@ def faces_at(geometry,height):
 
 class RailwayLayout:
     """Prepara solo la parte caricata dei binari, conservando i profili completi agli estremi."""
-    def __init__(self,scene):
+    def __init__(self,scene,*,profile_scene=None):
         """Riusa i profili dei ponti/gallerie e indicizza gli attraversamenti a raso."""
-        self.levels=RoadLevels(replace(scene,roads=tuple(r.as_road() for r in scene.railways)))
+        profile_scene=profile_scene or scene
+        self.levels=RoadLevels(replace(profile_scene,roads=tuple(r.as_road() for r in profile_scene.railways)))
+        self.levels.terrain=scene.terrain
         self.coverage=unary_union([box(*b) for b in (scene.loaded_bounds or (scene.bounds,))])
         self.roads=[r for r in scene.roads if not r.bridge and not r.tunnel]
         self.lines=[LineString(r.points) for r in self.roads]
