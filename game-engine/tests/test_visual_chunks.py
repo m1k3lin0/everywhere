@@ -208,3 +208,14 @@ class VisualChunkTests(unittest.TestCase):
             self.assertEqual(second.root.getTightBounds(),expected)
             second.urban.toggle();second.urban.toggle();second.set_detail_level(0)
             second.close();cache.close()
+
+    def test_finished_chunk_releases_temporary_street_geometry(self):
+        scene=VisualChunkPlanner().attach(replace(scene_for(),roads=(Road('road',((0,80),(350,80)),8),)))
+        cache=GraphicsCache();render=NodePath('world')
+        with TemporaryDirectory() as folder:
+            view=ChunkSceneVisuals(render,scene,TextureLibrary(folder),cache)
+            list(view.build_iter())
+            resource=next(iter(view.resources.values()))[1]
+            self.assertEqual(resource.street_layout.cache,{})
+            self.assertGreater(resource.root.findAllMatches('**/+GeomNode').getNumPaths(),0)
+            view.close();cache.close()

@@ -38,3 +38,48 @@ class StreetLayoutTests(unittest.TestCase):
         result=geometry(StreetLayout((b,)).markings(faces))
         self.assertAlmostEqual(result.intersection(Polygon(b.outer)).area,0)
         self.assertAlmostEqual(result.area,10)
+
+    def test_sidewalk_union_has_no_duplicates_asphalt_or_building_overlap(self):
+        from shapely.geometry import LineString
+        from dataclasses import replace
+        building=Building('corner',((15,4),(22,4),(22,10),(15,10)),(),8)
+        roads=(Road('east-west',((-40,0),(40,0)),8),Road('north-south',((0,-40),(0,40)),6))
+        roads=roads+(replace(roads[0],id='same-path'),)
+        layout=StreetLayout((building,))
+        faces=layout.sidewalk_faces(roads,.008);actual=geometry(faces)
+        asphalt=unary_union([LineString(r.points).buffer(r.width/2,quad_segs=3) for r in roads])
+        outer=unary_union([LineString(r.points).buffer(r.width/2+1,quad_segs=3) for r in roads])
+        expected=outer.difference(asphalt).difference(Polygon(building.outer))
+        total=sum(Polygon([(x,y) for x,y,z in face]).area for face in faces)
+        self.assertAlmostEqual(actual.area,total,places=6)
+        self.assertLess(actual.symmetric_difference(expected).area,1e-6)
+        self.assertAlmostEqual(actual.intersection(asphalt).area,0,places=6)
+        self.assertAlmostEqual(actual.intersection(Polygon(building.outer)).area,0,places=6)
+        self.assertIs(layout.sidewalk_faces(roads,.008),faces)
+
+    def test_long_roads_are_clipped_before_triangulation_and_buffers_are_shared(self):
+        from dataclasses import replace
+        from shapely.geometry import box
+        road=Road('long',((-10000,50),(10000,50)),6)
+        layout=StreetLayout((),bounds=(0,0,100,100))
+        self.assertIs(layout.footprint(road),layout.footprint(replace(road,id='same-geometry')))
+        self.assertIs(layout.axis(road),layout.axis(replace(road,width=8)))
+        faces=layout.road_faces(road,.02);actual=geometry(faces)
+        self.assertTrue(box(-1,-1,101,101).covers(actual))
+        self.assertAlmostEqual(actual.area,102*6,places=6)
+        self.assertLess(len(faces),10)
+        self.assertEqual(road.points,((-10000,50),(10000,50)))
+
+    def test_sidewalks_do_not_add_surfaces_to_bridges_or_tunnels(self):
+        roads=(Road('bridge',((0,0),(100,0)),8,bridge=True),Road('tunnel',((0,20),(100,20)),8,tunnel=True))
+        self.assertEqual(StreetLayout(()).sidewalk_faces(roads,.008),[])
+
+    def test_markings_are_clipped_only_at_tile_edges(self):
+        from shapely.geometry import box
+        faces=[((-30,10,.031),(50,10,.031),(50,11,.031)),
+               ((200,10,.031),(210,10,.031),(210,11,.031)),
+               ((5,20,.031),(6,20,.031),(6,21,.031))]
+        result=StreetLayout((),bounds=(0,0,100,100)).markings(faces)
+        expected=geometry(faces).intersection(box(-1,-1,101,101))
+        self.assertLess(geometry(result).symmetric_difference(expected).area,1e-6)
+        self.assertIn(faces[-1],result)

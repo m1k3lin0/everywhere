@@ -1,13 +1,12 @@
 """Dettagli grafici sostituibili; nessuna modifica alle collisioni."""
 
-from dataclasses import replace
 from math import hypot,ceil
 from panda3d.core import LineSegs
 from zlib import crc32
 
 from game_engine.rendering.panda3d.geometry import create_footprint
 from game_engine.core.player import distance_to_segment, point_in_ring
-from game_engine.rendering.panda3d.roads import create_mesh, road_faces
+from game_engine.rendering.panda3d.roads import create_mesh
 from game_engine.rendering.panda3d.textures import texture_mesh
 from game_engine.core.terrain import drape_faces
 from game_engine.core.building_style import building_style
@@ -211,32 +210,24 @@ class UrbanDetails:
     def draw_streets(self):
         """Aggiunge marciapiedi e segnaletica decorativa lungo le strade."""
         roads = self.view.scene.roads
-        from shapely.geometry import LineString
-        from shapely.ops import unary_union
         from .roads import ROAD_Z
-        all_roads=unary_union([LineString(r.points).buffer(r.width/2,quad_segs=3)
-                              for r in roads if not (r.bridge or r.tunnel)])
+        layout=getattr(self.view,'street_layout',None)
+        if layout is not None:
+            # Una sola fascia continua: elimina triangoli duplicati e ripetuti
+            # adattamenti al DEM agli incroci. La quota finale resta quella precedente.
+            curbs=layout.sidewalk_faces(roads,ROAD_Z-.012)
+            visual=self.mesh('sidewalks',curbs,SIDEWALK_COLOR,'paving',4)
+            if visual is not None:visual.setZ(-.012)
+        yield
         batch=5 if getattr(self.view,"terrain",None) is not None else 20
         for offset in range(0,len(roads),batch):
-            curbs, markings = [], []
+            markings = []
             for road in roads[offset:offset+batch]:
-                style=road_style(road)
-                sidewalk=style.sidewalk
-                if road.highway in ('trunk','primary','secondary','tertiary','unclassified'):
-                    layout=getattr(self.view,'street_layout',None)
-                    sidewalk=layout is not None and layout.urban_frontage(road)
-                if sidewalk and not road.bridge and not road.tunnel:
-                    layout=getattr(self.view,"street_layout",None)
-                    ring=LineString(road.points).buffer(road.width/2+1,quad_segs=3).difference(all_roads)
-                    if layout is not None:curbs.extend(layout.triangles(layout.cut(ring),ROAD_Z-.012))
                 paint=road_markings(road)
                 layout=getattr(self.view,"street_layout",None)
                 if layout is not None and not (road.bridge or road.tunnel):paint=layout.markings(paint)
                 levels=getattr(self.view,"road_levels",None)
                 markings.extend(levels.faces(road,paint) if levels is not None else drape_faces(paint,getattr(self.view,"terrain",None)))
-            visual = self.mesh(f"sidewalks-{offset}", curbs, SIDEWALK_COLOR, "paving", 4)
-            if visual is not None:
-                visual.setZ(-0.012)
             paint=self.mesh(f"road-markings-{offset}",markings,ROAD_MARKING_COLOR,on_ground=False)
             if paint is not None:paint.setDepthOffset(4)
             yield

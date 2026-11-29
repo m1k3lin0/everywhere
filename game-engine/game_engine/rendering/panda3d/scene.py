@@ -34,7 +34,7 @@ class SceneVisuals:
         self.profile_scene = profile_scene or scene
         self.terrain=scene.terrain
         self.relief=ReliefLighting(lighting_terrain or self.terrain) if self.terrain is not None else None
-        self.street_layout=StreetLayout(self.context_scene.buildings)
+        self.street_layout=StreetLayout(self.context_scene.buildings,bounds=scene.bounds)
         self.road_levels=RoadLevels(self.profile_scene)
         self.road_levels.terrain=self.terrain
         self.building_bases={b.id:building_base(b,self.profile_scene.terrain) for b in scene.buildings}
@@ -157,6 +157,9 @@ class SceneVisuals:
         for group in (self.buildings_root,self.foundation_root,self.shadow_root,self.outline_root,roads_root,self.urban.surfaces_root,self.urban.street_root,self.urban.roof_root):
             group.flattenStrong()
             yield
+        # Buffer e triangoli intermedi servono solo alla costruzione. I chunk
+        # riusati conservano le mesh finali, senza trattenere una seconda copia CPU.
+        self.street_layout.cache.clear()
 
     def set_detail_level(self,level):
         """LOD statico reversibile: preserva superfici, acqua e geometria principale."""

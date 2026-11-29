@@ -10,6 +10,32 @@ Una partenza fuori dalla copertura del dataset viene rifiutata prima di aprire l
 finestra. La mappa avanza caricando i chunk vicini e ricentrando le coordinate.
 
 
+## Generazione dinamica delle superfici: ottimizzazione
+
+Il caricamento resta dinamico. La costruzione grafica ora riusa gli assi e i
+buffer delle strade nel chunk, unisce i marciapiedi prima di triangolarli e
+ritaglia le superfici al riquadro visibile (con un margine di un metro). Le
+collisioni, i percorsi OSM e i profili di ponti/gallerie non sono modificati.
+
+L'adattamento al terreno ritaglia una volta per fascia di celle e visita solo
+le celle effettivamente attraversate; riusa anche i coefficienti di quota della
+cella. Conserva le diagonali del DEM e interpola gli stessi offset verticali.
+I buffer temporanei vengono liberati quando le mesh del chunk sono complete.
+Non serve una preparazione nazionale o un nuovo dataset.
+
+Confronto locale sul medesimo chunk di San Giovanni Rotondo, 172 edifici e
+133 strade, tre costruzioni senza finestre/GPU: mediana circa 5.05 s prima e
+2.88 s dopo; buffer geometrici stimati 5.18 e 4.51 MiB. Con profilazione attiva,
+i ritagli passano da 109000 a circa 27000. Tempi indicativi, sensibili al carico
+del PC: non misurano FPS, VRAM o il caricamento completo dei dati OSM.
+
+Per la verifica usare il normale comando dinamico qui sotto, aprire F3 e
+controllare il tempo CPU grafico durante l'ingresso in zone nuove. Il primo
+avvio aggiorna automaticamente la cache grafica per le nuove ricette; non
+cancellare i dati grezzi o gli indici. Controllare incroci, scale, ponti/gallerie
+e bordi fra chunk, anche con Spazio. Il costo del primo caricamento dal PBF
+rimane separato dalla costruzione delle superfici.
+
 ## Avvio e controlli attuali
 
 ```powershell

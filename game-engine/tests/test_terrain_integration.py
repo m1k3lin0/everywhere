@@ -84,3 +84,36 @@ class TerrainIntegrationTests(unittest.TestCase):
         _,scene,world=prepare_game_snapshot((source,),frame,terrain_builder=lambda s:replace(s,terrain=terrain))
         self.assertIs(scene.terrain,terrain)
         self.assertTrue(world.path_is_free((10,10),(20,20),.5))
+
+    def test_draping_clips_random_triangles_and_preserves_affine_offsets(self):
+        from shapely.geometry import Polygon,box
+        from shapely.ops import unary_union
+        rng=np.random.default_rng(914)
+        terrain=TerrainPatch(GeoFrame.for_tile(tile_at(41.7,15.7)),np.arange(-30,91,30,dtype=float),
+                             np.arange(-20,101,40,dtype=float),rng.uniform(100,500,(4,5)),'non-planar')
+        bounds=box(-30,-20,90,100)
+        for _ in range(24):
+            xy=rng.uniform((-80,-70),(140,150),(3,2))
+            face=tuple((x,y,.02+x*.001+y*.002) for x,y in xy)
+            result=drape_faces([face],terrain)
+            expected=Polygon(xy).intersection(bounds)
+            polygons=[Polygon([(x,y) for x,y,z in tri]) for tri in result]
+            actual=unary_union(polygons)
+            self.assertLess(actual.symmetric_difference(expected).area,1e-6)
+            self.assertAlmostEqual(sum(p.area for p in polygons),expected.area,places=6)
+            for tri in result:
+                for x,y,z in (*tri,tuple(np.mean(tri,axis=0))):
+                    self.assertAlmostEqual(z-terrain.height_at(x,y),.02+x*.001+y*.002,places=6)
+
+    def test_long_diagonal_strip_visits_crossed_cells_without_quadratic_clipping(self):
+        from unittest.mock import patch as mock_patch
+        from game_engine.core.terrain import clip_polygon
+        axis=np.arange(0,2001,10,dtype=float)
+        terrain=TerrainPatch(GeoFrame.for_tile(tile_at(41.7,15.7)),axis,axis,np.zeros((201,201)),'flat')
+        faces=[((0,0,.02),(2000,1999,.02),(2000,2000,.02)),
+               ((0,0,.02),(2000,2000,.02),(0,1,.02))]
+        with mock_patch('game_engine.core.terrain.clip_polygon',wraps=clip_polygon) as clipping:
+            result=drape_faces(faces,terrain)
+        self.assertLess(clipping.call_count,6000)
+        area=sum(abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2 for a,b,c in result)
+        self.assertAlmostEqual(area,2000,places=5)
